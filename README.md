@@ -81,7 +81,7 @@ In production (deployed via Clawnify), all of these are injected automatically f
 | **Frontend** | Preact, TypeScript, Tailwind CSS v4, Vite |
 | **Backend** | Hono (Cloudflare Worker) |
 | **Database** | D1 (SQLite at the edge) |
-| **Generation** | OpenRouter (`~anthropic/claude-sonnet-latest`, the newest Claude Sonnet, by default; override via `SEO_MODEL`) |
+| **Generation** | OpenRouter (`openai/gpt-4o-mini` by default; override via `SEO_MODEL`) |
 | **Search data** | SerpAPI via Clawnify Integrations (`@clawnify/connections`), AI-estimated fallback |
 | **Scheduling** | Clawnify managed queue |
 | **Publishing** | WordPress REST API (Application Password) |
@@ -137,3 +137,27 @@ npx clawnify deploy
 ## License
 
 MIT
+
+## Local-only review fixture (MVP work in progress)
+
+This fork adds an approval gate and local WordPress draft staging. It requires
+`ENABLE_LOCAL_PUBLISH=true` and a secret `LOCAL_WP_SITES` JSON array. Each entry
+has `key`, `name`, `url`, `username`, and `password`. Only HTTP loopback hosts are
+accepted; credentials are never returned by `/api/sites`. Example entries:
+
+```json
+[{"key":"site-a","name":"Site A","url":"http://127.0.0.1:8081","username":"editor","password":"application-password"},{"key":"site-b","name":"Site B","url":"http://127.0.0.1:8082","username":"editor","password":"application-password"}]
+```
+
+An editor selects a local site, saves the article, approves its current title,
+body, and description, then stages it as a WordPress **draft**. A changed
+revision needs new approval. Repeating a successful stage returns the saved URL;
+retry after a failed stage updates the saved WordPress ID when one exists.
+
+This is a fixture-only slice. It does not yet implement licensed crawling,
+source deduplication, proxy management, Rank Math checks, a WordPress scheduling
+plugin, or a two-container WordPress integration test. A mock HTTP fixture
+verified two distinct site URLs and IDs, update-on-retry, draft-only delivery,
+and the remote-host guard. Real SERP research and AI generation require the
+SerpAPI broker and `OPENROUTER_API_KEY` respectively; neither is configured by
+this repository. No production deployment is supported by this local workflow.

@@ -1,4 +1,4 @@
-export type PostStatus = "draft" | "scheduled" | "published" | "failed";
+export type PostStatus = "draft" | "approved" | "scheduled" | "staged" | "published" | "failed";
 
 export type View = "research" | "produce" | "publish" | "measure" | "optimize" | "compose";
 
@@ -14,6 +14,7 @@ export interface Plan {
 export interface Post {
   id: number;
   plan_id: number | null;
+  site_key?: string | null;
   title: string;
   keyword: string;
   meta_description: string;
@@ -61,6 +62,7 @@ export interface AppStatus {
   wordpress_connected: boolean;
   ai: boolean;
   research_live: boolean;
+  local_sites?: Array<{ key: string; name: string; url: string }>;
 }
 
 export type KeywordIntent = "informational" | "commercial" | "transactional" | "navigational";

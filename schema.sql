@@ -42,3 +42,26 @@ CREATE TABLE IF NOT EXISTS posts (
 CREATE INDEX IF NOT EXISTS idx_posts_status ON posts(status);
 CREATE INDEX IF NOT EXISTS idx_posts_scheduled ON posts(scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_posts_plan ON posts(plan_id);
+
+-- Local-only multisite review workflow. Credentials stay in Worker secrets.
+CREATE TABLE IF NOT EXISTS site_posts (
+  post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+  site_key TEXT NOT NULL,
+  approved_at TEXT,
+  content_fingerprint TEXT NOT NULL,
+  wp_post_id INTEGER,
+  published_url TEXT,
+  delivery_state TEXT NOT NULL DEFAULT 'draft',
+  last_error TEXT,
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_site_posts_site ON site_posts(site_key);
+CREATE TABLE IF NOT EXISTS article_sources (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  excerpt TEXT NOT NULL DEFAULT '',
+  fetched_at TEXT DEFAULT (datetime('now')),
+  UNIQUE(post_id, url)
+);

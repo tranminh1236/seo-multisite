@@ -3,14 +3,14 @@ import type { CredentialBinding } from "@clawnify/connections";
 import { initDB, query, get, run } from "./db";
 import { scheduleDelivery, cancelDelivery, verifyDelivery } from "./queue";
 import { generateArticle, generateIdeas, type PlanContext } from "./ai";
-import { publishArticle, wordpressConnected } from "./wordpress";
+import { publicSites, upsertLocalPost } from "./local-sites";
 import { researchConnected, discoverKeywords, researchCompetitors } from "./research";
 import { refreshRankings } from "./measure";
 import { suggestImprovements } from "./optimize";
 
 type Env = {
   Bindings: {
-    DB: D1Database;
+    DB: unknown;
     // Credentials broker binding + org id — injected by the builder in
     // production. Powers Research's live search-data pull (SerpAPI) via
     // @clawnify/connections. Absent in local dev → Research falls back to AI.
@@ -27,42 +27,40 @@ type Env = {
     WORDPRESS_SITE_URL?: string;
     WORDPRESS_USERNAME?: string;
     WORDPRESS_PASSWORD?: string;
+    LOCAL_WP_SITES?: string;
+    ENABLE_LOCAL_PUBLISH?: string;
   };
 };
 
 // Publish one article to WordPress and record the outcome on its row. Shared by
 // the manual "publish now" endpoint and the scheduled /internal/publish
 // delivery.
-async function publishPost(
-  env: Env["Bindings"],
-  id: number,
-): Promise<{ ok: boolean; url?: string; error?: string } | null> {
+async function fingerprint(post: { title: string; content_html: string; meta_description: string }): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify([post.title, post.content_html, post.meta_description]));
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Delivery creates or updates a draft on the selected local fixture only.
+async function publishPost(env: Env["Bindings"], id: number): Promise<{ ok: boolean; url?: string; error?: string } | null> {
   const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
   if (!post) return null;
-  if (!post.content_html?.trim()) return { ok: false, error: "Article has no content to publish." };
-
-  const r = await publishArticle(env, {
-    title: post.title || post.keyword || "Untitled",
-    contentHtml: post.content_html,
-    excerpt: post.meta_description || undefined,
-  });
-
-  await run(
-    `UPDATE posts
-       SET status = ?, wp_post_id = ?, published_url = ?, error = ?,
-           published_at = CASE WHEN ? THEN datetime('now') ELSE published_at END,
-           updated_at = datetime('now')
-     WHERE id = ?`,
-    [
-      r.ok ? "published" : "failed",
-      r.wpPostId ?? null,
-      r.url ?? null,
-      r.ok ? null : r.error ?? "Publish failed",
-      r.ok ? 1 : 0,
-      id,
-    ],
-  );
-  return { ok: r.ok, url: r.url, error: r.error };
+  const target = await get<any>("SELECT * FROM site_posts WHERE post_id = ?", [id]);
+  if (!target?.approved_at || target.content_fingerprint !== await fingerprint(post)) {
+    return { ok: false, error: "Current article revision needs approval" };
+  }
+  if (!post.content_html?.trim()) return { ok: false, error: "Article has no content" };
+  if (target.delivery_state === "staged") return { ok: true, url: target.published_url };
+  try {
+    const result = await upsertLocalPost(env, target.site_key, { ...post, wp_post_id: target.wp_post_id });
+    await run("UPDATE site_posts SET wp_post_id = ?, published_url = ?, delivery_state = 'staged', last_error = NULL, updated_at = datetime('now') WHERE post_id = ?", [result.id, result.url, id]);
+    await run("UPDATE posts SET status = 'staged', wp_post_id = ?, published_url = ?, error = NULL, updated_at = datetime('now') WHERE id = ?", [result.id, result.url, id]);
+    return { ok: true, url: result.url };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : "WordPress request failed";
+    await run("UPDATE site_posts SET delivery_state = 'failed', last_error = ?, updated_at = datetime('now') WHERE post_id = ?", [error, id]);
+    await run("UPDATE posts SET status = 'failed', error = ?, updated_at = datetime('now') WHERE id = ?", [error, id]);
+    return { ok: false, error };
+  }
 }
 
 // Reconcile an article's queue job with its current schedule. Enqueues a
@@ -80,7 +78,8 @@ async function syncSchedule(
   if (existingJobId && token) await cancelDelivery(token, existingJobId);
 
   let newJobId: string | null = null;
-  if (token && status === "scheduled" && scheduledAt) {
+  const approved = await get<any>("SELECT approved_at FROM site_posts WHERE post_id = ?", [postId]);
+  if (token && approved?.approved_at && status === "scheduled" && scheduledAt && publicSites(env).length) {
     newJobId = await scheduleDelivery({ token, origin, postId, runAt: scheduledAt });
   }
   await run("UPDATE posts SET queue_job_id = ? WHERE id = ?", [newJobId, postId]);
@@ -104,11 +103,27 @@ app.use("*", async (c, next) => {
 
 app.get("/api/status", async (c) =>
   c.json({
-    wordpress_connected: wordpressConnected(c.env),
+    wordpress_connected: publicSites(c.env).length > 0,
+    local_sites: publicSites(c.env),
     ai: !!c.env.OPENROUTER_API_KEY,
     research_live: await researchConnected(c.env),
   }),
 );
+
+// Local fixture targets are declared in secrets, never supplied as arbitrary URLs.
+app.get("/api/sites", (c) => c.json(publicSites(c.env)));
+app.post("/api/posts/:id/approve", async (c) => {
+  const id = Number(c.req.param("id"));
+  const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
+  if (!post) return c.json({ error: "Article not found" }, 404);
+  const target = await get<any>("SELECT * FROM site_posts WHERE post_id = ?", [id]);
+  if (!target) return c.json({ error: "Select a local site first" }, 400);
+  if (!post.title?.trim() || !post.content_html?.trim()) return c.json({ error: "Title and content required" }, 400);
+  const hash = await fingerprint(post);
+  await run("UPDATE site_posts SET approved_at = datetime('now'), content_fingerprint = ?, delivery_state = 'approved', updated_at = datetime('now') WHERE post_id = ?", [hash, id]);
+  await run("UPDATE posts SET status = 'approved' WHERE id = ?", [id]);
+  return c.json({ ok: true });
+});
 
 // ── Research: keyword discovery + competitor SERP ──
 
@@ -282,24 +297,27 @@ app.get("/api/posts/calendar", async (c) => {
 });
 
 app.get("/api/posts/:id", async (c) => {
-  const post = await get("SELECT * FROM posts WHERE id = ?", [Number(c.req.param("id"))]);
+  const post = await get("SELECT p.*, sp.site_key FROM posts p LEFT JOIN site_posts sp ON sp.post_id = p.id WHERE p.id = ?", [Number(c.req.param("id"))]);
   if (!post) return c.json({ error: "Not found" }, 404);
   return c.json(post);
 });
 
 app.post("/api/posts", async (c) => {
-  const { plan_id, title, keyword, meta_description, content_html, status, scheduled_at } = await c.req.json<{
+  const { plan_id, title, keyword, meta_description, content_html, status, scheduled_at, site_key } = await c.req.json<{
+    site_key?: string;
     plan_id?: number | null; title?: string; keyword?: string; meta_description?: string;
     content_html?: string; status?: string; scheduled_at?: string | null;
   }>();
-  const postStatus = status || (scheduled_at ? "scheduled" : "draft");
+  if (scheduled_at || status === "scheduled") return c.json({ error: "Scheduling is unavailable in local MVP" }, 400);
+  if (site_key && !publicSites(c.env).some(s => s.key === site_key)) return c.json({ error: "Unknown local site" }, 400);
+  const postStatus = "draft";
   const result = await run(
     `INSERT INTO posts (plan_id, title, keyword, meta_description, content_html, status, scheduled_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [plan_id ?? null, title || "", keyword || "", meta_description || "", content_html || "", postStatus, scheduled_at || null],
   );
   const postId = Number(result.lastInsertRowid);
-  await syncSchedule(c.env, new URL(c.req.url).origin, postId, postStatus, scheduled_at || null, null);
+  if (site_key) await run("INSERT INTO site_posts (post_id, site_key, content_fingerprint) VALUES (?, ?, '')", [postId, site_key]);
   return c.json(await get("SELECT * FROM posts WHERE id = ?", [postId]), 201);
 });
 
@@ -309,10 +327,17 @@ app.put("/api/posts/:id", async (c) => {
   if (!existing) return c.json({ error: "Not found" }, 404);
   const body = await c.req.json<{
     plan_id?: number | null; title?: string; keyword?: string; meta_description?: string;
-    content_html?: string; status?: string; scheduled_at?: string | null;
+    content_html?: string; status?: string; scheduled_at?: string | null; site_key?: string;
   }>();
+  if (body.site_key && !publicSites(c.env).some(s => s.key === body.site_key)) return c.json({ error: "Unknown local site" }, 400);
 
+  if (body.scheduled_at || body.status === "scheduled") return c.json({ error: "Scheduling is unavailable in local MVP" }, 400);
   const status = body.status ?? existing.status;
+  if (status === "scheduled") {
+    const approval = await get<any>("SELECT approved_at, content_fingerprint FROM site_posts WHERE post_id = ?", [id]);
+    const revision = { title: body.title ?? existing.title, content_html: body.content_html ?? existing.content_html, meta_description: body.meta_description ?? existing.meta_description };
+    if (!approval?.approved_at || approval.content_fingerprint !== await fingerprint(revision)) return c.json({ error: "Approve this revision before scheduling" }, 400);
+  }
   const scheduledAt = body.scheduled_at !== undefined ? body.scheduled_at : existing.scheduled_at;
   await run(
     `UPDATE posts SET plan_id = ?, title = ?, keyword = ?, meta_description = ?,
@@ -329,7 +354,18 @@ app.put("/api/posts/:id", async (c) => {
       id,
     ],
   );
-  await syncSchedule(c.env, new URL(c.req.url).origin, id, status, scheduledAt || null, existing.queue_job_id ?? null);
+  const target = await get<any>("SELECT * FROM site_posts WHERE post_id = ?", [id]);
+  if (body.site_key && body.site_key !== target?.site_key) {
+    await run("INSERT INTO site_posts (post_id, site_key, content_fingerprint) VALUES (?, ?, '') ON CONFLICT(post_id) DO UPDATE SET site_key=excluded.site_key, approved_at=NULL, content_fingerprint='', wp_post_id=NULL, published_url=NULL, delivery_state='draft'", [id, body.site_key]);
+    await run("UPDATE posts SET status = 'draft', wp_post_id = NULL, published_url = NULL WHERE id = ?", [id]);
+  } else if (target && (body.title !== undefined || body.content_html !== undefined || body.meta_description !== undefined)) {
+    const current = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
+    if (target.content_fingerprint !== await fingerprint(current)) {
+      await run("UPDATE site_posts SET approved_at=NULL, delivery_state='draft' WHERE post_id=?", [id]);
+      await run("UPDATE posts SET status='draft' WHERE id=?", [id]);
+    }
+  }
+  if (status === "scheduled") await syncSchedule(c.env, new URL(c.req.url).origin, id, status, scheduledAt || null, existing.queue_job_id ?? null);
   return c.json(await get("SELECT * FROM posts WHERE id = ?", [id]));
 });
 

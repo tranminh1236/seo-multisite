@@ -12,9 +12,10 @@ interface Form {
   meta_description: string;
   content_html: string;
   scheduled_at: string; // datetime-local value
+  site_key: string;
 }
 
-const EMPTY: Form = { plan_id: null, keyword: "", title: "", meta_description: "", content_html: "", scheduled_at: "" };
+const EMPTY: Form = { plan_id: null, keyword: "", title: "", meta_description: "", content_html: "", scheduled_at: "", site_key: "" };
 
 export function Composer({ editId, navigate }: { editId: number | null; navigate: (p: string) => void }) {
   const { plans, createPost, updatePost, publishPost, generateArticle, status } = useApp();
@@ -23,6 +24,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [approving, setApproving] = useState(false);
 
   useEffect(() => {
     if (editId == null) { setExisting(null); setForm(EMPTY); return; }
@@ -35,6 +37,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
         meta_description: p.meta_description,
         content_html: p.content_html,
         scheduled_at: toLocalInput(p.scheduled_at),
+        site_key: p.site_key || "",
       });
     }).catch(() => {});
   }, [editId]);
@@ -61,6 +64,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
       content_html: form.content_html,
       status: nextStatus,
       scheduled_at: scheduledIso,
+      site_key: form.site_key || undefined,
     };
     if (existing) { const p = await updatePost(existing.id, payload); return p?.id ?? existing.id; }
     const p = await createPost(payload); return p?.id ?? null;
@@ -76,6 +80,13 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
     if (id) navigate("/produce");
   };
 
+  const approve = async () => {
+    setApproving(true);
+    try {
+      const id = await persist();
+      if (id) { await api("POST", `/api/posts/${id}/approve`); setExisting(await api<Post>("GET", `/api/posts/${id}`)); navigate(`/compose/${id}`); }
+    } finally { setApproving(false); }
+  };
   const hasContent = form.content_html.trim().length > 0;
   const wpConnected = !!status?.wordpress_connected;
 
@@ -145,23 +156,26 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
           )}
 
           <div class="card-zone">
-            <SubHeading>Publish</SubHeading>
+            <SubHeading>Review and stage locally</SubHeading>
+            <label class="field mt-3"><span>Local WordPress site</span>
+              <select class="input" value={form.site_key} onChange={(e) => set({ site_key: (e.target as HTMLSelectElement).value })}>
+                <option value="">Select a configured local site</option>
+                {(status?.local_sites || []).map((site) => <option key={site.key} value={site.key}>{site.name} — {site.url}</option>)}
+              </select>
+            </label>
             <div class="mt-3 flex flex-wrap items-end justify-between gap-3">
-              <label class="field"><span>Schedule (optional, auto-publishes to WordPress)</span>
-                <input type="datetime-local" class="input w-auto" value={form.scheduled_at}
-                  onInput={(e) => set({ scheduled_at: (e.target as HTMLInputElement).value })} />
-              </label>
               <div class="mb-0.5 flex items-center gap-2">
-                <button class="btn btn-secondary" onClick={publishNow} disabled={publishing || saving || !hasContent || !wpConnected}>
-                  {publishing ? <Loader2 size={16} class="animate-spin" /> : <Send size={16} />} Publish now
+                <button class="btn btn-secondary" onClick={approve} disabled={approving || !hasContent || !form.site_key}>Approve revision</button>
+                <button class="btn btn-secondary" onClick={publishNow} disabled={publishing || saving || !hasContent || !wpConnected || !existing || !["approved", "failed", "staged"].includes(existing.status)}>
+                  {publishing ? <Loader2 size={16} class="animate-spin" /> : <Send size={16} />} Stage draft
                 </button>
                 <button class="btn btn-primary" onClick={save} disabled={saving || publishing}>
                   {saving ? <Loader2 size={16} class="animate-spin" /> : <Save size={16} />}
-                  {form.scheduled_at ? "Schedule" : "Save draft"}
+                  Save draft
                 </button>
               </div>
             </div>
-            {!wpConnected && <p class="mt-2 text-xs text-muted">Connect WordPress in Clawnify → Integrations to publish now.</p>}
+            {!wpConnected && <p class="mt-2 text-xs text-muted">Configure ENABLE_LOCAL_PUBLISH and LOCAL_WP_SITES to stage local drafts.</p>}
           </div>
         </div>
       </div>
