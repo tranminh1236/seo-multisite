@@ -25,9 +25,14 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [sourceMode, setSourceMode] = useState<"fixture" | "live">("fixture");
+  const [sources, setSources] = useState<Array<{ url: string; title: string; excerpt: string }>>([]);
+  const [sourceError, setSourceError] = useState("");
 
   useEffect(() => {
     if (editId == null) { setExisting(null); setForm(EMPTY); return; }
+    api<Array<{url:string;title:string;excerpt:string}>>("GET", `/api/posts/${editId}/sources`).then(setSources).catch(() => {});
     api<Post>("GET", `/api/posts/${editId}`).then((p) => {
       setExisting(p);
       setForm({
@@ -86,6 +91,15 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
       const id = await persist();
       if (id) { await api("POST", `/api/posts/${id}/approve`); setExisting(await api<Post>("GET", `/api/posts/${id}`)); navigate(`/compose/${id}`); }
     } finally { setApproving(false); }
+  };
+  const addSource = async () => {
+    if (!existing || !sourceUrl.trim()) return;
+    setSourceError("");
+    try {
+      await api("POST", `/api/posts/${existing.id}/sources`, { url: sourceUrl.trim(), mode: sourceMode });
+      setSources(await api("GET", `/api/posts/${existing.id}/sources`));
+      setSourceUrl("");
+    } catch (e) { setSourceError(e instanceof Error ? e.message : "Source failed"); }
   };
   const hasContent = form.content_html.trim().length > 0;
   const wpConnected = !!status?.wordpress_connected;
@@ -146,6 +160,18 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
                 placeholder="Generate above, or write semantic HTML here."
                 onInput={(e) => set({ content_html: (e.target as HTMLTextAreaElement).value })} />
             </label>
+          </div>
+
+          <div class="card-zone space-y-3">
+            <SubHeading>Sources</SubHeading>
+            <p class="text-xs text-muted">Save an article first. Offline fixture URLs are separate from live allowed hosts.</p>
+            <div class="flex flex-wrap gap-2">
+              <input class="input min-w-[250px] flex-1" aria-label="Source URL" placeholder="https://example.org/article" value={sourceUrl} onInput={(e) => setSourceUrl((e.target as HTMLInputElement).value)} />
+              <select class="input w-auto" aria-label="Source mode" value={sourceMode} onChange={(e) => setSourceMode((e.target as HTMLSelectElement).value as "fixture" | "live")}><option value="fixture">Offline fixture</option><option value="live">Live allowlist</option></select>
+              <button class="btn btn-secondary" disabled={!existing || !sourceUrl} onClick={addSource}>Save source</button>
+            </div>
+            {sourceError && <p class="text-xs text-warning">{sourceError}</p>}
+            {sources.map((source) => <div class="text-sm" key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.title || source.url}</a><p class="text-xs text-muted">{source.excerpt.slice(0, 240)}…</p></div>)}
           </div>
 
           {hasContent && (

@@ -70,8 +70,8 @@ export function useAppState() {
     try { return await api<KeywordDiscovery>("POST", "/api/research/keywords", { seed, audience }); }
     catch (e: any) { setError(e.message); return null; }
   }, []);
-  const researchCompetitors = useCallback(async (seed: string) => {
-    try { return await api<CompetitorResult>("POST", "/api/research/competitors", { seed }); }
+  const researchCompetitors = useCallback(async (seed: string, mode: "live" | "fixture" = "live") => {
+    try { return await api<CompetitorResult>("POST", "/api/research/competitors", { seed, mode }); }
     catch (e: any) { setError(e.message); return null; }
   }, []);
 

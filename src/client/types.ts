@@ -89,5 +89,5 @@ export interface Competitor {
 }
 
 export type CompetitorResult =
-  | { live: true; seed: string; competitors: Competitor[]; gaps: string[] }
+  | { live: true; seed: string; competitors: Competitor[]; gaps: string[]; source: "fixture" | "live" }
   | { live: false };

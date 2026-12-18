@@ -4,6 +4,7 @@ import { initDB, query, get, run } from "./db";
 import { scheduleDelivery, cancelDelivery, verifyDelivery } from "./queue";
 import { generateArticle, generateIdeas, type PlanContext } from "./ai";
 import { publicSites, upsertLocalPost } from "./local-sites";
+import { crawlSource, safeUrl } from "./crawl";
 import { researchConnected, discoverKeywords, researchCompetitors } from "./research";
 import { refreshRankings } from "./measure";
 import { suggestImprovements } from "./optimize";
@@ -29,6 +30,9 @@ type Env = {
     WORDPRESS_PASSWORD?: string;
     LOCAL_WP_SITES?: string;
     ENABLE_LOCAL_PUBLISH?: string;
+    CRAWL_ALLOWED_HOSTS?: string;
+    CRAWL_FIXTURE?: string;
+    SERP_FIXTURE?: string;
   };
 };
 
@@ -142,13 +146,35 @@ app.post("/api/research/keywords", async (c) => {
 // Seed keyword → who currently ranks + content gaps. Live-only ({ live:false }
 // when SerpAPI isn't connected).
 app.post("/api/research/competitors", async (c) => {
-  const { seed } = await c.req.json<{ seed: string }>();
+  const { seed, mode } = await c.req.json<{ seed: string; mode?: "live" | "fixture" }>();
   if (!seed?.trim()) return c.json({ error: "seed required" }, 400);
   try {
-    return c.json(await researchCompetitors(c.env, { seed: seed.trim() }));
+    return c.json(await researchCompetitors(c.env, { seed: seed.trim(), mode }));
   } catch (e: any) {
     return c.json({ error: e.message || "Competitor research failed" }, 502);
   }
+});
+
+// A source belongs to one article and is deduplicated by canonical URL.
+app.get("/api/posts/:id/sources", async (c) => c.json(await query("SELECT id, url, title, excerpt, fetched_at FROM article_sources WHERE post_id = ? ORDER BY id", [Number(c.req.param("id"))])));
+app.post("/api/posts/:id/sources", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!await get("SELECT id FROM posts WHERE id = ?", [id])) return c.json({ error: "Article not found" }, 404);
+  const body = await c.req.json<{ url?: string; mode?: "fixture" | "live" }>();
+  if (!body.url || !["fixture", "live"].includes(body.mode || "")) return c.json({ error: "URL and mode required" }, 400);
+  try {
+    const url = safeUrl(body.url, c.env, body.mode!);
+    const existing = await get("SELECT id FROM article_sources WHERE post_id = ? AND url = ?", [id, url.href]);
+    if (existing) return c.json({ error: "Source already saved" }, 409);
+    if (body.mode === "live") {
+      const host = await get<any>("SELECT last_fetched_at FROM crawl_hosts WHERE hostname = ?", [url.hostname]);
+      if (host && Date.now() - Date.parse(host.last_fetched_at + "Z") < 60_000) return c.json({ error: "Source rate limit: wait 60 seconds" }, 429);
+      await run("INSERT INTO crawl_hosts (hostname, last_fetched_at) VALUES (?, datetime('now')) ON CONFLICT(hostname) DO UPDATE SET last_fetched_at=datetime('now')", [url.hostname]);
+    }
+    const source = await crawlSource(c.env, url.href, body.mode!);
+    await run("INSERT INTO article_sources (post_id, url, title, excerpt) VALUES (?, ?, ?, ?)", [id, source.url, source.title, source.excerpt]);
+    return c.json(source, 201);
+  } catch (e) { return c.json({ error: e instanceof Error ? e.message : "Crawl failed" }, 400); }
 });
 
 // ── Measure: live keyword rank tracking ──

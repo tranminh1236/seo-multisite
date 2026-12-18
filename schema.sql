@@ -65,3 +65,9 @@ CREATE TABLE IF NOT EXISTS article_sources (
   fetched_at TEXT DEFAULT (datetime('now')),
   UNIQUE(post_id, url)
 );
+
+CREATE TABLE IF NOT EXISTS crawl_hosts (
+  hostname TEXT PRIMARY KEY,
+  last_fetched_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_article_sources_url ON article_sources(post_id, url);
