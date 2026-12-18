@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler d1 execute open-seo-db --local --file=schema.sql && concurrently -n ui,api -c cyan,green \"vite\" \"wrangler dev --port 8787\"",
-    "build": "vite build"
+    "build": "vite build",
+    "test:backlinks": "node tests/backlinks-check.mjs"
   },
   "dependencies": {
     "@clawnify/app": "^0.4.17",

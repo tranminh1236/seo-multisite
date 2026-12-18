@@ -58,9 +58,19 @@ backlinks.post('/:id/check', async c => {
     const response = await fetch(value.source_url,{redirect:'manual',signal:AbortSignal.timeout(5000),headers:{Accept:'text/html'}});
     if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) throw new Error(`Source returned ${response.status} or non-HTML`);
     if (Number(response.headers.get('content-length') || 0) > 1_000_000) throw new Error('Source page too large');
-    const html = (await response.text()).slice(0,1_000_000);
-    const escaped = value.target_url.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-    status = new RegExp(`<a\\b[^>]*href=["']${escaped}["'][^>]*>`, 'i').test(html) ? 'verified' : 'missing';
+    const html = await response.arrayBuffer();
+    if (html.byteLength > 1_000_000) throw new Error('Source page too large');
+    // HTMLRewriter parses actual elements: comments and script text cannot
+    // impersonate anchors. Resolve hrefs against the fetched page, never fetch them.
+    let found = false;
+    const Rewriter = (globalThis as any).HTMLRewriter;
+    await new Rewriter().on('a[href]', {element(element: {getAttribute(name:string):string|null}) {
+      const href = element.getAttribute('href');
+      if (!href) return;
+      try { if (new URL(href,value.source_url).href === value.target_url) found = true; }
+      catch { /* malformed href is not a link to the target */ }
+    }}).transform(new Response(html,{headers:{'content-type':'text/html'}})).arrayBuffer();
+    status = found ? 'verified' : 'missing';
   } catch(e) { status = 'error'; error = e instanceof Error ? e.message : 'Check failed'; }
   await run("UPDATE backlinks SET status=?,last_error=?,checked_at=datetime('now'),updated_at=datetime('now') WHERE id=?",[status,error,row.id]);
   return c.json(await get('SELECT * FROM backlinks WHERE id=?',[row.id]));
