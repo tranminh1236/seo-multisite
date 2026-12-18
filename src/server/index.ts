@@ -3,7 +3,7 @@ import type { CredentialBinding } from "@clawnify/connections";
 import { initDB, query, get, run } from "./db";
 import { scheduleDelivery, cancelDelivery, verifyDelivery } from "./queue";
 import { generateArticle, generateIdeas, type PlanContext } from "./ai";
-import { publicSites, upsertLocalPost } from "./local-sites";
+import { publicSites, upsertLocalPost, scheduleLocalPost } from "./local-sites";
 import { crawlSource, safeUrl } from "./crawl";
 import { parseProxyLines, encryptProxy, maskedProxy, gatewayUrl, decryptProxy } from "./proxies";
 import { auditSeo } from "./seo";
@@ -461,6 +461,23 @@ app.post("/api/posts/:id/publish", async (c) => {
   if (!result) return c.json({ error: "Article not found" }, 404);
   if (!result.ok) return c.json({ error: result.error || "Publish failed" }, 400);
   return c.json(result);
+});
+
+// WordPress fixture plugin owns the clock. External key makes retries idempotent.
+app.post("/api/posts/:id/schedule-local", async (c) => {
+  const id = Number(c.req.param("id"));
+  const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
+  const target = await get<any>("SELECT * FROM site_posts WHERE post_id = ?", [id]);
+  if (!post || !target) return c.json({ error: "Article or site not found" }, 404);
+  if (!target.approved_at || target.content_fingerprint !== await fingerprint(post)) return c.json({ error: "Approve current revision first" }, 400);
+  const { scheduled_at } = await c.req.json<{ scheduled_at?: string }>();
+  if (!scheduled_at) return c.json({ error: "scheduled_at required" }, 400);
+  try {
+    const result = await scheduleLocalPost(c.env, target.site_key, { externalKey: `open-seo:${target.site_key}:${id}`, title: post.title, contentHtml: post.content_html, metaDescription: post.meta_description, scheduledAt: scheduled_at });
+    await run("UPDATE site_posts SET wp_post_id=?, published_url=?, delivery_state='scheduled', last_error=NULL, updated_at=datetime('now') WHERE post_id=?", [result.id, result.url, id]);
+    await run("UPDATE posts SET wp_post_id=?, published_url=?, status='scheduled', scheduled_at=?, error=NULL, updated_at=datetime('now') WHERE id=?", [result.id, result.url, scheduled_at, id]);
+    return c.json(result);
+  } catch (e) { return c.json({ error: e instanceof Error ? e.message : "Schedule failed" }, 502); }
 });
 
 // ── Scheduled delivery (called by the Clawnify queue at scheduled_at) ──

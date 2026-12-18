@@ -186,3 +186,16 @@ masked proxy for an eventual gateway integration.
 source, proxy, and SEO heuristic tests. The SEO check is a local heuristic,
 not a call to Rank Math. Approval requires a focus keyword in the title and at
 least one stored source; schema and internal link findings are suggestions.
+
+### Two real local WordPress sites
+
+`tests/wordpress/compose.yml` defines two isolated WordPress databases and
+loopback ports 8081 and 8082. Install WordPress in both containers and activate
+`tests/wordpress/local-fixture.php` as a **must-use plugin** in each. This
+fixture-only plugin enables Application Passwords on HTTP loopback and provides
+an idempotent `/wp-json/open-seo/v1/schedule` endpoint. Do not install it on a
+real site. Set each site application password in ignored `.dev.vars`, start
+Wrangler, and run `node tests/wordpress/smoke.mjs`. The script verifies separate
+URLs, future status, and repeat requests returning the same WordPress ID.
+WordPress cron needs traffic or `wp cron event run --due-now` to advance a due
+post in a local container.

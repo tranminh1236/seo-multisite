@@ -33,11 +33,28 @@ export async function upsertLocalPost(env: SiteEnv, siteKey: string, post: {
   if (!site) throw new Error("Local WordPress site is not configured");
   const endpoint = `${site.url.replace(/\/$/, "")}/wp-json/wp/v2/posts${post.wp_post_id ? `/${post.wp_post_id}` : ""}`;
   const response = await fetch(endpoint, {
-    method: "POST", redirect: "error",
+    method: "POST", redirect: "manual",
     headers: { Authorization: `Basic ${btoa(`${site.username}:${site.password}`)}`, "Content-Type": "application/json" },
     body: JSON.stringify({ title: post.title, content: post.content_html, excerpt: post.meta_description, status: "draft" }),
   });
   const result = await response.json().catch(() => ({})) as { id?: number; link?: string; message?: string };
   if (!response.ok || !result.id || !result.link) throw new Error(result.message || `WordPress responded ${response.status}`);
   return { id: result.id, url: result.link };
+}
+
+export async function scheduleLocalPost(env: SiteEnv, siteKey: string, input: {
+  externalKey: string; title: string; contentHtml: string; metaDescription: string; scheduledAt: string;
+}): Promise<{ id: number; url: string; status: string }> {
+  const site = localSites(env).find(s => s.key === siteKey);
+  if (!site) throw new Error("Local WordPress site is not configured");
+  const at = Date.parse(input.scheduledAt);
+  if (!Number.isFinite(at) || at <= Date.now() + 60_000) throw new Error("Schedule at least one minute in the future");
+  const response = await fetch(`${site.url.replace(/\/$/, "")}/wp-json/open-seo/v1/schedule`, {
+    method: "POST", redirect: "manual",
+    headers: { Authorization: `Basic ${btoa(`${site.username}:${site.password}`)}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ external_key: input.externalKey, title: input.title, content_html: input.contentHtml, meta_description: input.metaDescription, scheduled_at: input.scheduledAt }),
+  });
+  const result = await response.json().catch(() => ({})) as { id?: number; url?: string; status?: string; message?: string };
+  if (!response.ok || !result.id || !result.url || result.status !== "future") throw new Error(result.message || `WordPress responded ${response.status}`);
+  return { id: result.id, url: result.url, status: result.status };
 }

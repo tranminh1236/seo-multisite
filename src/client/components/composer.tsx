@@ -24,6 +24,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const [approving, setApproving] = useState(false);
   const [sourceUrl, setSourceUrl] = useState("");
   const [sourceMode, setSourceMode] = useState<"fixture" | "live">("fixture");
@@ -60,8 +61,8 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
 
   // Persist the current form; returns the post id (creating on first save).
   const persist = async (): Promise<number | null> => {
-    const scheduledIso = fromLocalInput(form.scheduled_at);
-    const nextStatus: PostStatus = scheduledIso ? "scheduled" : existing?.status === "published" ? "published" : "draft";
+    const scheduledIso = null;
+    const nextStatus: PostStatus = "draft";
     const payload = {
       plan_id: form.plan_id,
       keyword: form.keyword,
@@ -106,6 +107,15 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
     if (!existing) return;
     try { const result = await api<{issues:Array<{code:string;severity:string;message:string}>}>("GET", `/api/posts/${existing.id}/seo`); setSeoIssues(result.issues); }
     catch(e) { setSourceError(e instanceof Error ? e.message : "SEO check failed"); }
+  };
+  const scheduleLocal = async () => {
+    if (!existing || !form.scheduled_at) return;
+    setScheduling(true);
+    try {
+      await api("POST", `/api/posts/${existing.id}/schedule-local`, { scheduled_at: fromLocalInput(form.scheduled_at) });
+      setExisting(await api<Post>("GET", `/api/posts/${existing.id}`));
+    } catch(e) { setSourceError(e instanceof Error ? e.message : "Schedule failed"); }
+    finally { setScheduling(false); }
   };
   const hasContent = form.content_html.trim().length > 0;
   const wpConnected = !!status?.wordpress_connected;
@@ -199,7 +209,9 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
               </select>
             </label>
             <div class="mt-3 flex flex-wrap items-end justify-between gap-3">
+              <label class="field"><span>Schedule via local WordPress fixture plugin</span><input type="datetime-local" class="input" value={form.scheduled_at} onInput={e=>set({scheduled_at:(e.target as HTMLInputElement).value})} /></label>
               <div class="mb-0.5 flex items-center gap-2">
+                <button class="btn btn-secondary" onClick={scheduleLocal} disabled={scheduling || !existing || !form.scheduled_at || existing.status !== "approved"}>Schedule local</button>
                 <button class="btn btn-secondary" onClick={approve} disabled={approving || !hasContent || !form.site_key}>Approve revision</button>
                 <button class="btn btn-secondary" onClick={publishNow} disabled={publishing || saving || !hasContent || !wpConnected || !existing || !["approved", "failed", "staged"].includes(existing.status)}>
                   {publishing ? <Loader2 size={16} class="animate-spin" /> : <Send size={16} />} Stage draft
