@@ -71,3 +71,12 @@ CREATE TABLE IF NOT EXISTS crawl_hosts (
   last_fetched_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_article_sources_url ON article_sources(post_id, url);
+CREATE TABLE IF NOT EXISTS proxy_pool (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  encrypted_url TEXT NOT NULL,
+  masked_url TEXT NOT NULL,
+  failures INTEGER NOT NULL DEFAULT 0,
+  cooldown_until TEXT,
+  last_checked_at TEXT,
+  last_error TEXT
+);

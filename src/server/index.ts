@@ -5,6 +5,7 @@ import { scheduleDelivery, cancelDelivery, verifyDelivery } from "./queue";
 import { generateArticle, generateIdeas, type PlanContext } from "./ai";
 import { publicSites, upsertLocalPost } from "./local-sites";
 import { crawlSource, safeUrl } from "./crawl";
+import { parseProxyLines, encryptProxy, maskedProxy, gatewayUrl, decryptProxy } from "./proxies";
 import { researchConnected, discoverKeywords, researchCompetitors } from "./research";
 import { refreshRankings } from "./measure";
 import { suggestImprovements } from "./optimize";
@@ -33,6 +34,8 @@ type Env = {
     CRAWL_ALLOWED_HOSTS?: string;
     CRAWL_FIXTURE?: string;
     SERP_FIXTURE?: string;
+    PROXY_ENCRYPTION_KEY?: string;
+    PROXY_GATEWAY_URL?: string;
   };
 };
 
@@ -175,6 +178,38 @@ app.post("/api/posts/:id/sources", async (c) => {
     await run("INSERT INTO article_sources (post_id, url, title, excerpt) VALUES (?, ?, ?, ?)", [id, source.url, source.title, source.excerpt]);
     return c.json(source, 201);
   } catch (e) { return c.json({ error: e instanceof Error ? e.message : "Crawl failed" }, 400); }
+});
+
+app.get("/api/proxies", async (c) => c.json(await query("SELECT id, masked_url, failures, cooldown_until, last_checked_at, last_error FROM proxy_pool ORDER BY id")));
+app.post("/api/proxies/import", async (c) => {
+  try {
+    const { lines } = await c.req.json<{ lines: string }>();
+    const urls = parseProxyLines(lines || "");
+    for (const url of urls) await run("INSERT INTO proxy_pool (encrypted_url, masked_url) VALUES (?, ?)", [await encryptProxy(c.env, url), maskedProxy(url)]);
+    return c.json({ imported: urls.length }, 201);
+  } catch (e) { return c.json({ error: e instanceof Error ? e.message : "Import failed" }, 400); }
+});
+app.post("/api/proxies/:id/check", async (c) => {
+  const id = Number(c.req.param("id"));
+  const row = await get<any>("SELECT * FROM proxy_pool WHERE id = ?", [id]);
+  if (!row) return c.json({ error: "Proxy not found" }, 404);
+  try {
+    const gateway = gatewayUrl(c.env);
+    if (!gateway) return c.json({ error: "Local proxy gateway is not configured" }, 503);
+    const proxy = await decryptProxy(c.env, row.encrypted_url);
+    const response = await fetch(gateway, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ proxy, target: "https://example.org/" }), signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error(`Gateway responded ${response.status}`);
+    await run("UPDATE proxy_pool SET failures=0, cooldown_until=NULL, last_checked_at=datetime('now'), last_error=NULL WHERE id=?", [id]);
+    return c.json({ ok: true });
+  } catch (e) {
+    const error = e instanceof Error ? e.message : "Proxy check failed";
+    await run("UPDATE proxy_pool SET failures=failures+1, cooldown_until=datetime('now', '+10 minutes'), last_checked_at=datetime('now'), last_error=? WHERE id=?", [error, id]);
+    return c.json({ error }, 502);
+  }
+});
+app.get("/api/proxies/next", async (c) => {
+  const row = await get<any>("SELECT id, masked_url FROM proxy_pool WHERE cooldown_until IS NULL OR cooldown_until < datetime('now') ORDER BY COALESCE(last_checked_at, ''), id LIMIT 1");
+  return c.json(row || null);
 });
 
 // ── Measure: live keyword rank tracking ──

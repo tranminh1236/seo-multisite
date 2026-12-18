@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { Plus, Trash2, ArrowRight, Search, Radar, FileText, Loader2, ExternalLink } from "lucide-preact";
 import { useApp } from "../context";
+import { Proxies } from "./proxies";
 import { CardTitle, EmptyState, Page, SubHeading } from "./ui";
 import type { KeywordDiscovery, CompetitorResult, Difficulty, ResearchSource } from "../types";
 
@@ -207,6 +208,8 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
           </>
         ))}
       </div>
+
+      <Proxies />
 
       {/* Content plans: the title row sits on the page, so an empty list is never an empty card. */}
       <section class="space-y-2 pt-2">
