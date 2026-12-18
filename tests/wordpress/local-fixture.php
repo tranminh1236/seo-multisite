@@ -23,7 +23,23 @@ add_action('rest_api_init', function () {
       $id = wp_insert_post($post, true);
       if (is_wp_error($id)) return $id;
       update_post_meta($id, '_open_seo_external_key', $key);
+      update_post_meta($id, '_open_seo_fingerprint', sanitize_text_field($request->get_param('fingerprint')));
+      if ($request->get_param('simulate_lost_response')) return new WP_Error('simulated_lost_response', 'Response lost after WordPress saved the schedule', ['status' => 503]);
       return ['id' => $id, 'url' => get_permalink($id), 'status' => get_post_status($id)];
+    },
+  ]);
+});
+add_action('rest_api_init', function () {
+  register_rest_route('open-seo/v1', '/lookup', [
+    'methods' => 'GET',
+    'permission_callback' => fn() => current_user_can('edit_posts'),
+    'callback' => function (WP_REST_Request $request) {
+      $key = sanitize_text_field($request->get_param('external_key'));
+      if (!$key) return new WP_Error('missing_key', 'External key required', ['status' => 400]);
+      $ids = get_posts(['post_type' => 'post', 'post_status' => 'any', 'meta_key' => '_open_seo_external_key', 'meta_value' => $key, 'fields' => 'ids', 'posts_per_page' => 1]);
+      if (!$ids) return ['status' => 'missing'];
+      $id = (int) $ids[0];
+      return ['status' => get_post_status($id), 'id' => $id, 'fingerprint' => get_post_meta($id, '_open_seo_fingerprint', true), 'scheduled_at' => get_post_time('Y-m-d\TH:i:s', true, $id) . 'Z', 'url' => get_permalink($id)];
     },
   ]);
 });

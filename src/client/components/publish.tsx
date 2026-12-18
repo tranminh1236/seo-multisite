@@ -1,6 +1,7 @@
 import { useState, useEffect } from "preact/hooks";
 import { ChevronLeft, ChevronRight, CalendarClock, Send, ExternalLink, Loader2 } from "lucide-preact";
 import { useApp } from "../context";
+import { api } from "../api";
 import { CardTitle, EmptyState, formatDateTime, fromLocalInput, Page } from "./ui";
 import type { Post } from "../types";
 
@@ -13,15 +14,18 @@ function shiftMonth(month: string, delta: number): string {
 }
 
 export function Publish({ navigate }: { navigate: (p: string) => void }) {
-  const { posts, calendarData, calendarMonth, setCalendarMonth, loadCalendar, updatePost, publishPost, status } = useApp();
-  const drafts = posts.filter((p) => p.status === "draft");
-  const scheduled = posts.filter((p) => p.status === "scheduled");
+  const { posts, calendarData, calendarMonth, setCalendarMonth, loadCalendar, loadPosts, publishPost, status } = useApp();
+  const drafts = posts.filter((p) => p.targets?.some(t => ["approved","schedule_failed"].includes(t.delivery_state)));
+  const scheduled = posts.flatMap(p => (p.targets || []).filter(t => t.delivery_state === "scheduled").map(t => ({...p, site_key:t.site_key, scheduled_at:t.scheduled_at})));
+  const sites = [...new Set(posts.flatMap(p => p.targets?.map(t => t.site_key) || []))];
   const published = posts.filter((p) => p.status === "published");
   const wp = !!status?.wordpress_connected;
 
   const [start, setStart] = useState("");
   const [cadence, setCadence] = useState<"1" | "2" | "7">("1");
   const [busy, setBusy] = useState(false);
+  const [selectedSite, setSelectedSite] = useState("");
+  const [scheduleErrors, setScheduleErrors] = useState<string[]>([]);
 
   useEffect(() => { loadCalendar(calendarMonth); }, [calendarMonth, posts]);
 
@@ -30,13 +34,20 @@ export function Publish({ navigate }: { navigate: (p: string) => void }) {
     const startMs = start ? Date.parse(start) : Date.now() + 86400000;
     const step = Number(cadence) * 86400000;
     setBusy(true);
-    for (let i = 0; i < drafts.length; i++) {
+    const errors: string[] = [];
+    const eligible = drafts.filter(p => p.targets?.some(t => t.site_key === selectedSite && ["approved","schedule_failed"].includes(t.delivery_state)));
+    for (let i = 0; i < eligible.length; i++) {
       const d = new Date(startMs + i * step);
       d.setHours(9, 0, 0, 0);
-      await updatePost(drafts[i].id, { status: "scheduled", scheduled_at: fromLocalInput(
-        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T09:00`,
-      ) });
+      const p = eligible[i];
+      try {
+        const result = await api<{results:Array<{site_key:string;ok:boolean;error?:string}>}>("POST", `/api/posts/${p.id}/schedule-local`, {site_keys:[selectedSite],scheduled_at:fromLocalInput(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T09:00`)});
+        for (const item of result.results) if (!item.ok) errors.push(`${p.title || p.id} · ${item.site_key}: ${item.error || "Scheduling failed"}`);
+      } catch(e) { errors.push(`${p.title || p.id} · ${selectedSite}: ${e instanceof Error ? e.message : "Scheduling failed"}`); }
     }
+    setScheduleErrors(errors);
+    await loadPosts();
+    await loadCalendar(calendarMonth);
     setBusy(false);
   };
 
@@ -52,7 +63,7 @@ export function Publish({ navigate }: { navigate: (p: string) => void }) {
       {/* Schedule control */}
       <div class="card">
         <div class="card-zone">
-          <CardTitle count={`${drafts.length} ready`}>Schedule drafts</CardTitle>
+          <CardTitle count={`${drafts.length} eligible`}>Schedule approved articles</CardTitle>
           <div class="mt-3 flex flex-wrap items-end gap-3">
             <label class="field"><span>Start date</span>
               <input type="datetime-local" class="input w-auto" value={start}
@@ -65,11 +76,13 @@ export function Publish({ navigate }: { navigate: (p: string) => void }) {
                 <option value="7">Every week</option>
               </select>
             </label>
-            <button class="btn btn-primary mb-0.5" onClick={scheduleDrafts} disabled={busy || drafts.length === 0}>
+            <label class="field w-40"><span>WordPress site</span><select class="input" value={selectedSite} onChange={e=>setSelectedSite((e.target as HTMLSelectElement).value)}><option value="">Choose a site</option>{sites.map(s=><option value={s}>{s}</option>)}</select></label>
+            <button class="btn btn-primary mb-0.5" onClick={scheduleDrafts} disabled={busy || !selectedSite || !drafts.some(p=>p.targets?.some(t=>t.site_key===selectedSite && ["approved","schedule_failed"].includes(t.delivery_state)))}>
               {busy ? <Loader2 size={16} class="animate-spin" /> : <CalendarClock size={16} />}
-              Schedule {drafts.length} draft{drafts.length === 1 ? "" : "s"}
+              Schedule approved
             </button>
           </div>
+          {scheduleErrors.length > 0 && <div role="alert" class="mt-2 text-xs text-warning">{scheduleErrors.map(error=><p>{error}</p>)}</div>}
           {!wp && <p class="mt-2 text-xs text-warning">Connect WordPress in Clawnify → Integrations for scheduled articles to publish.</p>}
         </div>
       </div>
@@ -136,7 +149,7 @@ function ArticleTable({ title, rows, navigate, whenLabel, whenField, action }: {
             <tbody>
               {rows.map((p) => (
                 <tr key={p.id}>
-                  <td class="cursor-pointer font-medium" onClick={() => navigate(`/compose/${p.id}`)}>{p.title || "Untitled"}</td>
+                  <td class="cursor-pointer font-medium" onClick={() => navigate(`/compose/${p.id}`)}>{p.title || "Untitled"}{p.site_key && ` · ${p.site_key}`}</td>
                   <td>{p.keyword ? <span class="chip">{p.keyword}</span> : <span class="text-muted">—</span>}</td>
                   <td class="num whitespace-nowrap text-muted">{formatDateTime(p[whenField])}</td>
                   <td class="text-right">{action(p)}</td>
