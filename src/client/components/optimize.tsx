@@ -1,3 +1,4 @@
+import { sanitizeHtml } from "../sanitize";
 import { useState, useEffect } from "preact/hooks";
 import { Sparkles, Check, X, Loader2, ArrowRight } from "lucide-preact";
 import { useApp } from "../context";
@@ -123,7 +124,7 @@ export function Optimize({ navigate }: { navigate: (p: string) => void }) {
                   </div>
                   {s.type === "meta"
                     ? <p class="mt-2 rounded-sm bg-surface-sunken px-3 py-2 text-[0.8125rem]">{s.value}</p>
-                    : <div class="article-prose mt-2 rounded-sm bg-surface-sunken px-3 py-2 text-[0.8125rem]" dangerouslySetInnerHTML={{ __html: s.value }} />}
+                    : <div class="article-prose mt-2 rounded-sm bg-surface-sunken px-3 py-2 text-[0.8125rem]" dangerouslySetInnerHTML={{ __html: sanitizeHtml(s.value) }} />}
                 </div>
               ))}
             </div>

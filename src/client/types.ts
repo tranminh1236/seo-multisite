@@ -1,4 +1,4 @@
-export type PostStatus = "draft" | "scheduled" | "published" | "failed";
+export type PostStatus = "draft" | "approved" | "scheduled" | "staged" | "published" | "failed";
 
 export type View = "research" | "produce" | "publish" | "measure" | "optimize" | "compose";
 
@@ -14,6 +14,9 @@ export interface Plan {
 export interface Post {
   id: number;
   plan_id: number | null;
+  site_key?: string | null;
+  site_keys?: string[];
+  targets?: Array<{site_key:string;delivery_state:string;wp_post_id:number|null;published_url:string|null;last_error:string|null;scheduled_at:string|null}>;
   title: string;
   keyword: string;
   meta_description: string;
@@ -61,6 +64,7 @@ export interface AppStatus {
   wordpress_connected: boolean;
   ai: boolean;
   research_live: boolean;
+  local_sites?: Array<{ key: string; name: string; url: string }>;
 }
 
 export type KeywordIntent = "informational" | "commercial" | "transactional" | "navigational";
@@ -87,5 +91,5 @@ export interface Competitor {
 }
 
 export type CompetitorResult =
-  | { live: true; seed: string; competitors: Competitor[]; gaps: string[] }
+  | { live: true; seed: string; competitors: Competitor[]; gaps: string[]; source: "fixture" | "live" }
   | { live: false };

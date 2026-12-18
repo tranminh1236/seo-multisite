@@ -5,6 +5,8 @@ import type { PostStatus } from "../types";
 
 const STATUS_BADGE: Record<PostStatus, string> = {
   draft: "badge-neutral",
+  approved: "badge-info",
+  staged: "badge-success",
   scheduled: "badge-info",
   published: "badge-success",
   failed: "badge-danger",
@@ -12,6 +14,8 @@ const STATUS_BADGE: Record<PostStatus, string> = {
 
 const STATUS_LABEL: Record<PostStatus, string> = {
   draft: "Draft",
+  approved: "Approved",
+  staged: "Staged locally",
   scheduled: "Scheduled",
   published: "Published",
   failed: "Failed",

@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { Plus, Trash2, ArrowRight, Search, Radar, FileText, Loader2, ExternalLink } from "lucide-preact";
 import { useApp } from "../context";
+import { Proxies } from "./proxies";
 import { CardTitle, EmptyState, Page, SubHeading } from "./ui";
 import type { KeywordDiscovery, CompetitorResult, Difficulty, ResearchSource } from "../types";
 
@@ -32,6 +33,7 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
   // Competitor SERP
   const [coSeed, setCoSeed] = useState("");
   const [coBusy, setCoBusy] = useState(false);
+  const [serpMode, setSerpMode] = useState<"fixture" | "live">("fixture");
   const [competitors, setCompetitors] = useState<CompetitorResult | null>(null);
 
   // Shared: turn any discovered keyword into a draft (flows into Produce).
@@ -53,7 +55,7 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
   const analyze = async () => {
     if (!coSeed.trim()) return;
     setCoBusy(true);
-    setCompetitors(await researchCompetitors(coSeed.trim()));
+    setCompetitors(await researchCompetitors(coSeed.trim(), serpMode));
     setCoBusy(false);
   };
 
@@ -141,11 +143,12 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
                 onInput={(e) => setCoSeed((e.target as HTMLInputElement).value)}
                 onKeyDown={(e) => e.key === "Enter" && analyze()} />
             </label>
-            <button class="btn btn-secondary mb-0.5" onClick={analyze} disabled={coBusy || !coSeed.trim() || !live}>
+            <select class="input w-auto" aria-label="SERP mode" value={serpMode} onChange={(e) => setSerpMode((e.target as HTMLSelectElement).value as "fixture" | "live")}><option value="fixture">Offline fixture</option><option value="live">Live provider</option></select>
+            <button class="btn btn-secondary mb-0.5" onClick={analyze} disabled={coBusy || !coSeed.trim() || (serpMode === "live" && !live)}>
               {coBusy ? <Loader2 size={16} class="animate-spin" /> : <Radar size={16} />} Analyze
             </button>
           </div>
-          {!live && (
+          {!live && serpMode === "live" && (
             <p class="mt-2 text-xs text-warning">
               Connect SerpAPI in Clawnify → Integrations: competitor analysis reads live Google rankings, which can't be estimated.
             </p>
@@ -159,7 +162,7 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
         ) : (
           <>
             <div class="card-zone pb-3">
-              <SubHeading>Ranking now · “{competitors.seed}”</SubHeading>
+              <SubHeading>{competitors.source === "fixture" ? "Fixture results" : "Ranking now"} · “{competitors.seed}”</SubHeading>
             </div>
             <div class="overflow-x-auto">
               <table class="tbl min-w-[50rem]">
@@ -205,6 +208,8 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
           </>
         ))}
       </div>
+
+      <Proxies />
 
       {/* Content plans: the title row sits on the page, so an empty list is never an empty card. */}
       <section class="space-y-2 pt-2">

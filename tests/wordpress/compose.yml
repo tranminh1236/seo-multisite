@@ -1,0 +1,32 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: local-only
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-plocal-only"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  wp_a:
+    image: wordpress:php8.3-apache
+    ports: ["127.0.0.1:8081:80"]
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: root
+      WORDPRESS_DB_PASSWORD: local-only
+      WORDPRESS_DB_NAME: wp_a
+    depends_on:
+      db: { condition: service_healthy }
+  wp_b:
+    image: wordpress:php8.3-apache
+    ports: ["127.0.0.1:8082:80"]
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: root
+      WORDPRESS_DB_PASSWORD: local-only
+      WORDPRESS_DB_NAME: wp_b
+    depends_on:
+      db: { condition: service_healthy }
