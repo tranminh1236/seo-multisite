@@ -41,3 +41,10 @@ add_action('wp_head', function () {
   ];
   echo '<script type="application/ld+json">' . wp_json_encode($schema, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . '</script>';
 });
+// The public loopback port (8081/8082) is not reachable from inside Docker.
+// Keep request-driven WP-Cron automatic by using the container's own port 80.
+add_filter('cron_request', function ($request) {
+  $parts = wp_parse_url($request['url']);
+  $request['url'] = 'http://127.0.0.1' . ($parts['path'] ?? '/wp-cron.php') . (isset($parts['query']) ? '?' . $parts['query'] : '');
+  return $request;
+});

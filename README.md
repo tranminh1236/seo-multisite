@@ -154,13 +154,9 @@ body, and description, then stages it as a WordPress **draft**. A changed
 revision needs new approval. Repeating a successful stage returns the saved URL;
 retry after a failed stage updates the saved WordPress ID when one exists.
 
-This is a fixture-only slice. It does not yet implement licensed crawling,
-source deduplication, proxy management, Rank Math checks, a WordPress scheduling
-plugin, or a two-container WordPress integration test. A mock HTTP fixture
-verified two distinct site URLs and IDs, update-on-retry, draft-only delivery,
-and the remote-host guard. Real SERP research and AI generation require the
-SerpAPI broker and `OPENROUTER_API_KEY` respectively; neither is configured by
-this repository. No production deployment is supported by this local workflow.
+This remains a local-only workflow. Live SERP research requires the SerpAPI
+broker; sourced AI synthesis requires `OPENROUTER_API_KEY`. No production
+deployment is supported by this fixture plugin.
 
 ### Source and proxy workflow
 
@@ -171,16 +167,13 @@ URL must match `CRAWL_FIXTURE` exactly. Live crawling requires an exact hostname
 in `CRAWL_ALLOWED_HOSTS`, checks `robots.txt`, blocks redirects, caps response
 size at 150 KB and rate limits each hostname to one request per minute. Do not
 add a hostname unless its owner permits crawling. This is an operator allowlist;
-DNS rebinding protection needs a trusted egress proxy before arbitrary hosts
-can be accepted. The default is no live crawl hosts.
+The local proxy gateway re-resolves and pins public destination addresses for
+each request. The default is no live crawl hosts.
 
 Proxy URLs are encrypted in D1 using `PROXY_ENCRYPTION_KEY`, a base64-encoded
-32-byte secret. The UI only displays the host and port. A local gateway must be
-configured via `PROXY_GATEWAY_URL` to run health checks; failed checks cool down
-for ten minutes. The current Worker crawler does not route through the proxy
-pool because Workers fetch cannot set a forward HTTP proxy; live crawl remains
-direct for allowlisted hosts. `/api/proxies/next` exposes the next eligible
-masked proxy for an eventual gateway integration.
+32-byte secret. The UI only displays the host and port. Live crawl requires
+`PROXY_GATEWAY_URL`, `PROXY_GATEWAY_TOKEN`, and at least one healthy proxy;
+failures cool down for ten minutes. There is no direct fallback.
 
 `node --experimental-strip-types --test tests/*.test.mjs` runs the offline
 source, proxy, and SEO heuristic tests. The SEO check is a local heuristic,
@@ -197,11 +190,38 @@ an idempotent `/wp-json/open-seo/v1/schedule` endpoint. Do not install it on a
 real site. Set each site application password in ignored `.dev.vars`, start
 Wrangler, and run `node tests/wordpress/smoke.mjs`. The script verifies separate
 URLs, future status, and repeat requests returning the same WordPress ID.
-WordPress cron needs traffic or `wp cron event run --due-now` to advance a due
-post in a local container.
+`tests/wordpress/start-local.sh` installs both disposable sites and places
+application passwords in ignored `.dev.vars`. The multi-site test polls normal
+page traffic so WP-Cron advances automatically without a manual cron command.
 
 The disposable two-site integration result and UI captures are in
 `artifacts/integration.md`. The local fixture plugin emits Article JSON-LD on
 scheduled posts. The source-synthesis action sends up to five saved excerpts
 and URLs to the configured OpenRouter model; it returns 503 when no AI key is
 present, so no model output was verified in the offline test.
+
+
+### Proxy gateway and multi-site local workflow
+
+Live source requests now require an authenticated local gateway and an eligible
+imported proxy. The Worker never falls back to direct fetch. The local gateway
+in `tests/proxy/gateway.mjs` resolves every destination address, rejects any
+private or reserved answer, pins an approved IP in the proxy CONNECT request,
+validates TLS for the original hostname, and returns redirects for the Worker
+to reject. It also validates proxy DNS before connecting. Its test-only proxy
+map is passed by the integration test and is absent from the CLI server.
+`node --experimental-strip-types --test tests/proxy/integration.test.mjs` uses
+two controlled proxies and a controlled TLS origin to verify rotation, failure
+cooldown, redirect rejection, mixed DNS answer rejection, and secret masking.
+The gateway is a local fixture, not a production egress service.
+
+A single article now has a `post_targets` row per selected site. Each row keeps
+its own approval revision, WordPress ID and URL, schedule, delivery state and
+error. The app shows per-site status and retries failed targets without
+resubmitting a successful target. Use `tests/wordpress/start-local.sh` to start
+two disposable sites and write ignored `.dev.vars`, then run Wrangler and
+`node tests/wordpress/multi-site.test.mjs`. That test stops site B for the
+first delivery, restarts it for retry, verifies a single WordPress post per
+site and polls ordinary home-page requests after the due time. It never invokes
+`wp cron event run`; WordPress WP-Cron is request-driven, so a site with no
+traffic needs a system cron or platform scheduler in real operation.

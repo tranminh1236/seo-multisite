@@ -20,8 +20,8 @@ test('two controlled proxies rotate, cool failed proxy, block unsafe targets and
   const destinations=[];
   const origin=tls.createServer({key,cert}, socket=>{socket.once('data',data=>{const path=data.toString().split(' ')[1];destinations.push(path);const body=path==='/robots.txt'?'User-agent: *\nAllow: /':'<title>Source</title><p>Controlled proxy test source text that is long enough to be ingested.</p>';socket.end(`HTTP/1.1 ${path==='/redirect'?'302 Found':'200 OK'}\r\n${path==='/redirect'?'Location: http://127.0.0.1/private\r\n':''}Content-Type: ${path==='/robots.txt'?'text/plain':'text/html'}\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`)})});
   const originPort=await listen(origin);
-  const calls={a:0,b:0};
-  const makeProxy=(name,fail=false)=>net.createServer(socket=>{let request='';socket.on('data',function onData(chunk){request+=chunk.toString();if(!request.includes('\r\n\r\n'))return;socket.off('data',onData);calls[name]++;if(fail){socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');return;}const upstream=net.connect(originPort,'127.0.0.1',()=>{socket.write('HTTP/1.1 200 Connection established\r\n\r\n');socket.pipe(upstream);upstream.pipe(socket)});});});
+  const calls={a:0,b:0}; let failA=true;
+  const makeProxy=(name,fail=false)=>net.createServer(socket=>{let request='';socket.on('data',function onData(chunk){request+=chunk.toString();if(!request.includes('\r\n\r\n'))return;socket.off('data',onData);calls[name]++;if(fail && failA){socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');return;}const upstream=net.connect(originPort,'127.0.0.1',()=>{socket.write('HTTP/1.1 200 Connection established\r\n\r\n');socket.pipe(upstream);upstream.pipe(socket)});});});
   const a=makeProxy('a',true), b=makeProxy('b');const aPort=await listen(a),bPort=await listen(b);
   const gateway=gatewayServer({token:'test-token',allowedHosts:'example.org',lookup:async()=>[{address:'93.184.215.14'}],testProxyMap:{'p1.test':'127.0.0.1','p2.test':'127.0.0.1'},testCa:cert});
   const gwPort=await listen(gateway);
@@ -37,11 +37,15 @@ test('two controlled proxies rotate, cool failed proxy, block unsafe targets and
     const second=await proxyRequest(env,'https://example.org/story',store);
     assert.equal(second.status,200);assert.match(await second.text(),/Controlled proxy/);assert.equal(calls.a,1);assert.equal(calls.b,2);
     await assert.rejects(crawlSource({CRAWL_ALLOWED_HOSTS:'example.org'},'https://example.org/redirect','live',target=>proxyRequest(env,String(target),store)),/Redirect blocked/);
+    failed.delete(1); failA=false;
+    const rotated=await proxyRequest(env,'https://example.org/third',store);
+    assert.equal(rotated.status,200);await rotated.text();assert.equal(calls.a,2);assert.equal(calls.b,4);
     const forbidden=await fetch(env.PROXY_GATEWAY_URL,{method:'POST',headers:{authorization:'Bearer test-token'},body:JSON.stringify({proxy:`http://p2.test:${bPort}`,target:'https://127.0.0.1/private'})});
     assert.equal(forbidden.status,502);assert.equal(forbidden.headers.get('x-gateway-error'),'1');
     assert.equal(await fetch(env.PROXY_GATEWAY_URL,{method:'POST',body:'{}'}).then(r=>r.status),403);
-    assert.deepEqual(destinations,['/robots.txt','/story','/robots.txt','/redirect']);
+    assert.deepEqual(destinations,['/robots.txt','/story','/robots.txt','/redirect','/third']);
     assert.ok(!JSON.stringify({rows:rows.map(({encrypted_url,...rest})=>rest)}).includes('secret'));
     await assert.rejects(resolvePublic('example.org',async()=>[{address:'127.0.0.1'}]),/Private/);
+    await assert.rejects(resolvePublic('example.org',async()=>[{address:'93.184.215.14'},{address:'10.0.0.2'}]),/Private/);
   } finally { for(const socket of allSockets) socket.destroy(); await Promise.all([close(gateway),close(a),close(b),close(origin)]); }
 });

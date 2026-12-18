@@ -8,4 +8,5 @@ CRAWL_ALLOWED_HOSTS=
 # Generate: openssl rand -base64 32
 PROXY_ENCRYPTION_KEY=
 # A local gateway is required to check imported proxies; no gateway means checks are disabled.
-PROXY_GATEWAY_URL=
+PROXY_GATEWAY_URL=http://127.0.0.1:8999/fetch
+PROXY_GATEWAY_TOKEN=replace-with-random-local-token
