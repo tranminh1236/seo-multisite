@@ -44,6 +44,7 @@ type Env = {
     PROXY_GATEWAY_URL?: string;
     PROXY_GATEWAY_TOKEN?: string;
     YOUTUBE_API_KEY?: string;
+    VIDEO_YOUTUBE_API_BASE?: string;
   };
 };
 
