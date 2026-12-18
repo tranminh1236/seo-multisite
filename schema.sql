@@ -80,3 +80,8 @@ CREATE TABLE IF NOT EXISTS proxy_pool (
   last_checked_at TEXT,
   last_error TEXT
 );
+CREATE TABLE IF NOT EXISTS source_fingerprints (
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  content_hash TEXT NOT NULL,
+  PRIMARY KEY(post_id, content_hash)
+);

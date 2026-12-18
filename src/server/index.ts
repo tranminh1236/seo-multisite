@@ -3,7 +3,7 @@ import type { CredentialBinding } from "@clawnify/connections";
 import { initDB, query, get, run } from "./db";
 import { scheduleDelivery, cancelDelivery, verifyDelivery } from "./queue";
 import { generateArticle, generateIdeas, type PlanContext } from "./ai";
-import { publicSites, upsertLocalPost, scheduleLocalPost } from "./local-sites";
+import { publicSites, upsertLocalPost, scheduleLocalPost, localPostStatus } from "./local-sites";
 import { crawlSource, safeUrl } from "./crawl";
 import { parseProxyLines, encryptProxy, maskedProxy, gatewayUrl, decryptProxy } from "./proxies";
 import { auditSeo } from "./seo";
@@ -188,7 +188,10 @@ app.post("/api/posts/:id/sources", async (c) => {
       await run("INSERT INTO crawl_hosts (hostname, last_fetched_at) VALUES (?, datetime('now')) ON CONFLICT(hostname) DO UPDATE SET last_fetched_at=datetime('now')", [url.hostname]);
     }
     const source = await crawlSource(c.env, url.href, body.mode!);
+    const contentHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source.excerpt.toLowerCase())))].map(b=>b.toString(16).padStart(2,"0")).join("");
+    if (await get("SELECT 1 FROM source_fingerprints WHERE post_id=? AND content_hash=?", [id, contentHash])) return c.json({ error: "Duplicate source content" }, 409);
     await run("INSERT INTO article_sources (post_id, url, title, excerpt) VALUES (?, ?, ?, ?)", [id, source.url, source.title, source.excerpt]);
+    await run("INSERT INTO source_fingerprints (post_id, content_hash) VALUES (?, ?)", [id, contentHash]);
     return c.json(source, 201);
   } catch (e) { return c.json({ error: e instanceof Error ? e.message : "Crawl failed" }, 400); }
 });
@@ -329,6 +332,21 @@ app.post("/api/generate", async (c) => {
   }
 });
 
+app.post("/api/posts/:id/synthesize", async (c) => {
+  const id = Number(c.req.param("id"));
+  const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
+  if (!post) return c.json({ error: "Article not found" }, 404);
+  const sources = await query<{url:string;title:string;excerpt:string}>("SELECT url, title, excerpt FROM article_sources WHERE post_id=? ORDER BY id LIMIT 5", [id]);
+  if (!sources.length) return c.json({ error: "Save a source first" }, 400);
+  if (!c.env.OPENROUTER_API_KEY) return c.json({ error: "OPENROUTER_API_KEY is required for sourced synthesis" }, 503);
+  try {
+    const article = await generateArticle(c.env, { keyword: post.keyword, title: post.title || undefined, plan: await planContext(post.plan_id), sources });
+    await run("UPDATE posts SET title=?, meta_description=?, content_html=?, status='draft', updated_at=datetime('now') WHERE id=?", [article.title, article.meta_description, article.content_html, id]);
+    await run("UPDATE site_posts SET approved_at=NULL, delivery_state='draft' WHERE post_id=?", [id]);
+    return c.json(await get("SELECT * FROM posts WHERE id=?", [id]));
+  } catch (e) { return c.json({ error: e instanceof Error ? e.message : "Synthesis failed" }, 502); }
+});
+
 // ── Posts (articles) ──
 
 app.get("/api/posts", async (c) => {
@@ -461,6 +479,19 @@ app.post("/api/posts/:id/publish", async (c) => {
   if (!result) return c.json({ error: "Article not found" }, 404);
   if (!result.ok) return c.json({ error: result.error || "Publish failed" }, 400);
   return c.json(result);
+});
+
+app.post("/api/posts/:id/refresh-wp-status", async (c) => {
+  const id = Number(c.req.param("id"));
+  const target = await get<any>("SELECT * FROM site_posts WHERE post_id = ?", [id]);
+  if (!target?.wp_post_id) return c.json({ error: "No WordPress post to refresh" }, 404);
+  try {
+    const result = await localPostStatus(c.env, target.site_key, target.wp_post_id);
+    const state = result.status === "publish" ? "published" : result.status === "future" ? "scheduled" : "staged";
+    await run("UPDATE site_posts SET delivery_state=?, published_url=?, updated_at=datetime('now') WHERE post_id=?", [state, result.url, id]);
+    await run("UPDATE posts SET status=?, published_url=?, published_at=CASE WHEN ?='published' THEN datetime('now') ELSE published_at END, updated_at=datetime('now') WHERE id=?", [state, result.url, state, id]);
+    return c.json({ status: state, url: result.url, site_key: target.site_key });
+  } catch (e) { return c.json({ error: e instanceof Error ? e.message : "Status refresh failed" }, 502); }
 });
 
 // WordPress fixture plugin owns the clock. External key makes retries idempotent.

@@ -58,3 +58,14 @@ export async function scheduleLocalPost(env: SiteEnv, siteKey: string, input: {
   if (!response.ok || !result.id || !result.url || result.status !== "future") throw new Error(result.message || `WordPress responded ${response.status}`);
   return { id: result.id, url: result.url, status: result.status };
 }
+
+export async function localPostStatus(env: SiteEnv, siteKey: string, wpPostId: number): Promise<{ status: string; url: string }> {
+  const site = localSites(env).find(s => s.key === siteKey);
+  if (!site) throw new Error("Local WordPress site is not configured");
+  const response = await fetch(`${site.url.replace(/\/$/, "")}/wp-json/wp/v2/posts/${wpPostId}?context=edit`, {
+    redirect: "manual", headers: { Authorization: `Basic ${btoa(`${site.username}:${site.password}`)}` },
+  });
+  const result = await response.json().catch(() => ({})) as { status?: string; link?: string; message?: string };
+  if (!response.ok || !result.status || !result.link) throw new Error(result.message || `WordPress responded ${response.status}`);
+  return { status: result.status, url: result.link };
+}

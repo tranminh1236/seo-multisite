@@ -31,6 +31,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
   const [sources, setSources] = useState<Array<{ url: string; title: string; excerpt: string }>>([]);
   const [sourceError, setSourceError] = useState("");
   const [seoIssues, setSeoIssues] = useState<Array<{code:string;severity:string;message:string}>>([]);
+  const [synthesizing, setSynthesizing] = useState(false);
 
   useEffect(() => {
     if (editId == null) { setExisting(null); setForm(EMPTY); return; }
@@ -94,6 +95,16 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
       if (id) { await api("POST", `/api/posts/${id}/approve`); setExisting(await api<Post>("GET", `/api/posts/${id}`)); navigate(`/compose/${id}`); }
     } finally { setApproving(false); }
   };
+  const synthesize = async () => {
+    if (!existing) return;
+    setSynthesizing(true);
+    try {
+      const article = await api<Post>("POST", `/api/posts/${existing.id}/synthesize`);
+      setExisting(article);
+      setForm(f => ({...f,title:article.title,meta_description:article.meta_description,content_html:article.content_html}));
+    } catch(e) { setSourceError(e instanceof Error ? e.message : "Synthesis failed"); }
+    finally { setSynthesizing(false); }
+  };
   const addSource = async () => {
     if (!existing || !sourceUrl.trim()) return;
     setSourceError("");
@@ -116,6 +127,11 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
       setExisting(await api<Post>("GET", `/api/posts/${existing.id}`));
     } catch(e) { setSourceError(e instanceof Error ? e.message : "Schedule failed"); }
     finally { setScheduling(false); }
+  };
+  const refreshWpStatus = async () => {
+    if (!existing) return;
+    try { await api("POST", `/api/posts/${existing.id}/refresh-wp-status`); setExisting(await api<Post>("GET", `/api/posts/${existing.id}`)); }
+    catch(e) { setSourceError(e instanceof Error ? e.message : "Status refresh failed"); }
   };
   const hasContent = form.content_html.trim().length > 0;
   const wpConnected = !!status?.wordpress_connected;
@@ -180,6 +196,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
 
           <div class="card-zone space-y-3">
             <SubHeading>Sources</SubHeading>
+            <button class="btn btn-secondary" onClick={synthesize} disabled={!existing || !sources.length || synthesizing}>Synthesize from saved sources</button>
             <p class="text-xs text-muted">Save an article first. Offline fixture URLs are separate from live allowed hosts.</p>
             <div class="flex flex-wrap gap-2">
               <input class="input min-w-[250px] flex-1" aria-label="Source URL" placeholder="https://example.org/article" value={sourceUrl} onInput={(e) => setSourceUrl((e.target as HTMLInputElement).value)} />
@@ -211,6 +228,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
             <div class="mt-3 flex flex-wrap items-end justify-between gap-3">
               <label class="field"><span>Schedule via local WordPress fixture plugin</span><input type="datetime-local" class="input" value={form.scheduled_at} onInput={e=>set({scheduled_at:(e.target as HTMLInputElement).value})} /></label>
               <div class="mb-0.5 flex items-center gap-2">
+                <button class="btn btn-secondary" onClick={refreshWpStatus} disabled={!existing?.wp_post_id}>Refresh WP status</button>
                 <button class="btn btn-secondary" onClick={scheduleLocal} disabled={scheduling || !existing || !form.scheduled_at || existing.status !== "approved"}>Schedule local</button>
                 <button class="btn btn-secondary" onClick={approve} disabled={approving || !hasContent || !form.site_key}>Approve revision</button>
                 <button class="btn btn-secondary" onClick={publishNow} disabled={publishing || saving || !hasContent || !wpConnected || !existing || !["approved", "failed", "staged"].includes(existing.status)}>

@@ -199,3 +199,9 @@ Wrangler, and run `node tests/wordpress/smoke.mjs`. The script verifies separate
 URLs, future status, and repeat requests returning the same WordPress ID.
 WordPress cron needs traffic or `wp cron event run --due-now` to advance a due
 post in a local container.
+
+The disposable two-site integration result and UI captures are in
+`artifacts/integration.md`. The local fixture plugin emits Article JSON-LD on
+scheduled posts. The source-synthesis action sends up to five saved excerpts
+and URLs to the configured OpenRouter model; it returns 503 when no AI key is
+present, so no model output was verified in the offline test.

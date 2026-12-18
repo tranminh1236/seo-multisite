@@ -27,3 +27,17 @@ add_action('rest_api_init', function () {
     },
   ]);
 });
+add_action('wp_head', function () {
+  if (!is_single()) return;
+  $id = get_queried_object_id();
+  if (!get_post_meta($id, '_open_seo_external_key', true)) return;
+  $schema = [
+    '@context' => 'https://schema.org',
+    '@type' => 'Article',
+    'headline' => get_the_title($id),
+    'description' => get_the_excerpt($id),
+    'mainEntityOfPage' => get_permalink($id),
+    'datePublished' => get_post_time('c', true, $id),
+  ];
+  echo '<script type="application/ld+json">' . wp_json_encode($schema, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . '</script>';
+});
