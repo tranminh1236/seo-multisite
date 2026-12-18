@@ -29,6 +29,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
   const [sourceMode, setSourceMode] = useState<"fixture" | "live">("fixture");
   const [sources, setSources] = useState<Array<{ url: string; title: string; excerpt: string }>>([]);
   const [sourceError, setSourceError] = useState("");
+  const [seoIssues, setSeoIssues] = useState<Array<{code:string;severity:string;message:string}>>([]);
 
   useEffect(() => {
     if (editId == null) { setExisting(null); setForm(EMPTY); return; }
@@ -100,6 +101,11 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
       setSources(await api("GET", `/api/posts/${existing.id}/sources`));
       setSourceUrl("");
     } catch (e) { setSourceError(e instanceof Error ? e.message : "Source failed"); }
+  };
+  const checkSeo = async () => {
+    if (!existing) return;
+    try { const result = await api<{issues:Array<{code:string;severity:string;message:string}>}>("GET", `/api/posts/${existing.id}/seo`); setSeoIssues(result.issues); }
+    catch(e) { setSourceError(e instanceof Error ? e.message : "SEO check failed"); }
   };
   const hasContent = form.content_html.trim().length > 0;
   const wpConnected = !!status?.wordpress_connected;
@@ -183,6 +189,9 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
 
           <div class="card-zone">
             <SubHeading>Review and stage locally</SubHeading>
+            <button class="btn btn-secondary mt-3" disabled={!existing} onClick={checkSeo}>Check SEO</button>
+            <p class="text-xs text-muted">Local heuristic inspired by common Rank Math checks; this does not call the Rank Math plugin.</p>
+            {seoIssues.map(issue => <p class="text-xs" key={issue.code}>{issue.severity === "error" ? "Required" : "Suggestion"}: {issue.message}</p>)}
             <label class="field mt-3"><span>Local WordPress site</span>
               <select class="input" value={form.site_key} onChange={(e) => set({ site_key: (e.target as HTMLSelectElement).value })}>
                 <option value="">Select a configured local site</option>

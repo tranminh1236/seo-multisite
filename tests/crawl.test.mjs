@@ -26,3 +26,10 @@ test('robots deny and large response fail closed', async () => {
   await assert.rejects(crawlSource(env, url, 'live', async () => new Response('User-agent: *\nDisallow: /', {status:200})), /disallows/);
   await assert.rejects(crawlSource(env, url, 'live', async (input) => input.endsWith('robots.txt') ? new Response('',{status:404}) : new Response('<p>'+ 'x'.repeat(160000)+'</p>',{headers:{'content-type':'text/html'}})), /too large/);
 });
+
+test('robots path rules respect longest allow and deny', async () => {
+  const { robotsPolicy } = await import('../src/server/crawl.ts');
+  const rules='User-agent: *\nDisallow: /private\nAllow: /private/public';
+  assert.equal(robotsPolicy(rules,'/private/secret').allowed,false);
+  assert.equal(robotsPolicy(rules,'/private/public/article').allowed,true);
+});

@@ -148,7 +148,7 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
               {coBusy ? <Loader2 size={16} class="animate-spin" /> : <Radar size={16} />} Analyze
             </button>
           </div>
-          {!live && (
+          {!live && serpMode === "live" && (
             <p class="mt-2 text-xs text-warning">
               Connect SerpAPI in Clawnify → Integrations: competitor analysis reads live Google rankings, which can't be estimated.
             </p>

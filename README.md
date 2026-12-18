@@ -161,3 +161,28 @@ verified two distinct site URLs and IDs, update-on-retry, draft-only delivery,
 and the remote-host guard. Real SERP research and AI generation require the
 SerpAPI broker and `OPENROUTER_API_KEY` respectively; neither is configured by
 this repository. No production deployment is supported by this local workflow.
+
+### Source and proxy workflow
+
+Copy `.dev.vars.example` to `.dev.vars` for repeatable offline SERP and source
+fixtures. The Research screen labels fixture results separately from live
+provider results. Save an article, then add its URL as a fixture source; the
+URL must match `CRAWL_FIXTURE` exactly. Live crawling requires an exact hostname
+in `CRAWL_ALLOWED_HOSTS`, checks `robots.txt`, blocks redirects, caps response
+size at 150 KB and rate limits each hostname to one request per minute. Do not
+add a hostname unless its owner permits crawling. This is an operator allowlist;
+DNS rebinding protection needs a trusted egress proxy before arbitrary hosts
+can be accepted. The default is no live crawl hosts.
+
+Proxy URLs are encrypted in D1 using `PROXY_ENCRYPTION_KEY`, a base64-encoded
+32-byte secret. The UI only displays the host and port. A local gateway must be
+configured via `PROXY_GATEWAY_URL` to run health checks; failed checks cool down
+for ten minutes. The current Worker crawler does not route through the proxy
+pool because Workers fetch cannot set a forward HTTP proxy; live crawl remains
+direct for allowlisted hosts. `/api/proxies/next` exposes the next eligible
+masked proxy for an eventual gateway integration.
+
+`node --experimental-strip-types --test tests/*.test.mjs` runs the offline
+source, proxy, and SEO heuristic tests. The SEO check is a local heuristic,
+not a call to Rank Math. Approval requires a focus keyword in the title and at
+least one stored source; schema and internal link findings are suggestions.

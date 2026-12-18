@@ -1,0 +1,11 @@
+# Local fixture only; copy to .dev.vars and replace with disposable WordPress credentials.
+ENABLE_LOCAL_PUBLISH=true
+LOCAL_WP_SITES=[{"key":"a","name":"Local A","url":"http://127.0.0.1:8081","username":"editor","password":"replace-me"},{"key":"b","name":"Local B","url":"http://127.0.0.1:8082","username":"editor","password":"replace-me"}]
+SERP_FIXTURE={"wordpress seo":[{"position":1,"domain":"example.org","title":"Offline example","url":"https://example.org/story"}]}
+CRAWL_FIXTURE={"https://example.org/story":{"title":"Offline example","html":"<h1>WordPress SEO</h1><p>This offline article demonstrates permitted source extraction for a local fixture. It contains enough text to exercise the source workflow without a network request.</p>"}}
+# Live crawling requires an explicit exact-host allowlist; leave empty for offline use.
+CRAWL_ALLOWED_HOSTS=
+# Generate: openssl rand -base64 32
+PROXY_ENCRYPTION_KEY=
+# A local gateway is required to check imported proxies; no gateway means checks are disabled.
+PROXY_GATEWAY_URL=

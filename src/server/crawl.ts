@@ -2,6 +2,20 @@
 export type CrawlEnv = { CRAWL_ALLOWED_HOSTS?: string; CRAWL_FIXTURE?: string };
 export type Source = { url: string; title: string; excerpt: string; mode: "fixture" | "live" };
 
+export function robotsPolicy(text: string, path: string): { allowed: boolean; delaySeconds: number } {
+  const groups = text.split(/\n\s*\n/);
+  let matching: string[] = [];
+  for (const group of groups) if (/^\s*User-agent:\s*\*/im.test(group)) matching.push(group);
+  const rules = matching.join("\n");
+  const disallowed = [...rules.matchAll(/^\s*Disallow:\s*([^#\r\n]*)/gim)].map(m => m[1].trim()).filter(Boolean);
+  const allowed = [...rules.matchAll(/^\s*Allow:\s*([^#\r\n]*)/gim)].map(m => m[1].trim()).filter(Boolean);
+  const bestDeny = Math.max(0, ...disallowed.filter(p => path.startsWith(p)).map(p => p.length));
+  const bestAllow = Math.max(0, ...allowed.filter(p => path.startsWith(p)).map(p => p.length));
+  const delay = Number(/^\s*Crawl-delay:\s*(\d+)/im.exec(rules)?.[1] || 0);
+  return { allowed: bestDeny === 0 || bestAllow >= bestDeny, delaySeconds: Math.min(60, Math.max(0, delay)) };
+}
+
+
 export function safeUrl(raw: string, env: CrawlEnv, mode: "fixture" | "live"): URL {
   const url = new URL(raw);
   if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash || url.href.length > 2048) throw new Error("Only plain HTTPS source URLs are accepted");
@@ -58,7 +72,7 @@ export async function crawlSource(env: CrawlEnv, raw: string, mode: "fixture" | 
       const robots = await fetcher(`${url.origin}/robots.txt`, { redirect: "manual", signal: controller.signal });
       const rules = robots.status === 404 ? "" : await boundedText(robots);
       if (robots.status !== 404 && !robots.ok) throw new Error("Cannot verify robots.txt");
-      if (/^\s*Disallow:\s*\/\s*$/im.test(rules)) throw new Error("robots.txt disallows crawling");
+      if (!robotsPolicy(rules, url.pathname).allowed) throw new Error("robots.txt disallows crawling");
       const response = await fetcher(url.href, { redirect: "manual", signal: controller.signal, headers: { "User-Agent": "OpenSEO-Research/1.0" } });
       if (response.status >= 300 && response.status < 400) throw new Error("Redirect blocked");
       if (!(response.headers.get("content-type") || "").includes("text/html")) throw new Error("Only HTML sources are accepted");

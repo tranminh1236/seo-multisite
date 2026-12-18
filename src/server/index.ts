@@ -6,6 +6,7 @@ import { generateArticle, generateIdeas, type PlanContext } from "./ai";
 import { publicSites, upsertLocalPost } from "./local-sites";
 import { crawlSource, safeUrl } from "./crawl";
 import { parseProxyLines, encryptProxy, maskedProxy, gatewayUrl, decryptProxy } from "./proxies";
+import { auditSeo } from "./seo";
 import { researchConnected, discoverKeywords, researchCompetitors } from "./research";
 import { refreshRankings } from "./measure";
 import { suggestImprovements } from "./optimize";
@@ -119,6 +120,15 @@ app.get("/api/status", async (c) =>
 
 // Local fixture targets are declared in secrets, never supplied as arbitrary URLs.
 app.get("/api/sites", (c) => c.json(publicSites(c.env)));
+app.get("/api/posts/:id/seo", async (c) => {
+  const id = Number(c.req.param("id"));
+  const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
+  if (!post) return c.json({ error: "Article not found" }, 404);
+  const sources = await query<{url:string}>("SELECT url FROM article_sources WHERE post_id = ?", [id]);
+  const target = await get<any>("SELECT site_key FROM site_posts WHERE post_id = ?", [id]);
+  const siteUrl = publicSites(c.env).find(s=>s.key===target?.site_key)?.url;
+  return c.json({ issues: auditSeo(post, sources.map(s=>s.url), siteUrl), method: "local heuristic, not Rank Math plugin" });
+});
 app.post("/api/posts/:id/approve", async (c) => {
   const id = Number(c.req.param("id"));
   const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
@@ -126,6 +136,9 @@ app.post("/api/posts/:id/approve", async (c) => {
   const target = await get<any>("SELECT * FROM site_posts WHERE post_id = ?", [id]);
   if (!target) return c.json({ error: "Select a local site first" }, 400);
   if (!post.title?.trim() || !post.content_html?.trim()) return c.json({ error: "Title and content required" }, 400);
+  const sources = await query<{url:string}>("SELECT url FROM article_sources WHERE post_id = ?", [id]);
+  const issues = auditSeo(post, sources.map(s=>s.url));
+  if (issues.some(issue=>issue.severity==="error")) return c.json({ error: issues.filter(i=>i.severity==="error").map(i=>i.message).join("; ") }, 400);
   const hash = await fingerprint(post);
   await run("UPDATE site_posts SET approved_at = datetime('now'), content_fingerprint = ?, delivery_state = 'approved', updated_at = datetime('now') WHERE post_id = ?", [hash, id]);
   await run("UPDATE posts SET status = 'approved' WHERE id = ?", [id]);
