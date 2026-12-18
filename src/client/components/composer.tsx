@@ -12,13 +12,13 @@ interface Form {
   meta_description: string;
   content_html: string;
   scheduled_at: string; // datetime-local value
-  site_key: string;
+  site_keys: string[];
 }
 
-const EMPTY: Form = { plan_id: null, keyword: "", title: "", meta_description: "", content_html: "", scheduled_at: "", site_key: "" };
+const EMPTY: Form = { plan_id: null, keyword: "", title: "", meta_description: "", content_html: "", scheduled_at: "", site_keys: [] };
 
 export function Composer({ editId, navigate }: { editId: number | null; navigate: (p: string) => void }) {
-  const { plans, createPost, updatePost, publishPost, generateArticle, status } = useApp();
+  const { plans, createPost, updatePost, generateArticle, status } = useApp();
   const [form, setForm] = useState<Form>(EMPTY);
   const [existing, setExisting] = useState<Post | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -45,7 +45,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
         meta_description: p.meta_description,
         content_html: p.content_html,
         scheduled_at: toLocalInput(p.scheduled_at),
-        site_key: p.site_key || "",
+        site_keys: p.site_keys || (p.site_key ? [p.site_key] : []),
       });
     }).catch(() => {});
   }, [editId]);
@@ -72,7 +72,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
       content_html: form.content_html,
       status: nextStatus,
       scheduled_at: scheduledIso,
-      site_key: form.site_key || undefined,
+      site_keys: form.site_keys,
     };
     if (existing) { const p = await updatePost(existing.id, payload); return p?.id ?? existing.id; }
     const p = await createPost(payload); return p?.id ?? null;
@@ -83,9 +83,14 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
   const publishNow = async () => {
     setPublishing(true);
     const id = await persist();
-    if (id) await publishPost(id);
+    if (id) {
+      try {
+        const result = await api<{results:Array<{site_key:string;ok:boolean;error?:string}>}>("POST", `/api/posts/${id}/publish`);
+        setSourceError(result.results.filter(r=>!r.ok).map(r=>`${r.site_key}: ${r.error}`).join("; "));
+        setExisting(await api<Post>("GET", `/api/posts/${id}`));
+      } catch(e) { setSourceError(e instanceof Error?e.message:"Stage failed"); }
+    }
     setPublishing(false);
-    if (id) navigate("/produce");
   };
 
   const approve = async () => {
@@ -123,7 +128,8 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
     if (!existing || !form.scheduled_at) return;
     setScheduling(true);
     try {
-      await api("POST", `/api/posts/${existing.id}/schedule-local`, { scheduled_at: fromLocalInput(form.scheduled_at) });
+      const result = await api<{results:Array<{site_key:string;ok:boolean;error?:string}>}>("POST", `/api/posts/${existing.id}/schedule-local`, { scheduled_at: fromLocalInput(form.scheduled_at) });
+      setSourceError(result.results.filter(r=>!r.ok).map(r=>`${r.site_key}: ${r.error}`).join("; "));
       setExisting(await api<Post>("GET", `/api/posts/${existing.id}`));
     } catch(e) { setSourceError(e instanceof Error ? e.message : "Schedule failed"); }
     finally { setScheduling(false); }
@@ -219,19 +225,24 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
             <button class="btn btn-secondary mt-3" disabled={!existing} onClick={checkSeo}>Check SEO</button>
             <p class="text-xs text-muted">Local heuristic inspired by common Rank Math checks; this does not call the Rank Math plugin.</p>
             {seoIssues.map(issue => <p class="text-xs" key={issue.code}>{issue.severity === "error" ? "Required" : "Suggestion"}: {issue.message}</p>)}
-            <label class="field mt-3"><span>Local WordPress site</span>
-              <select class="input" value={form.site_key} onChange={(e) => set({ site_key: (e.target as HTMLSelectElement).value })}>
-                <option value="">Select a configured local site</option>
-                {(status?.local_sites || []).map((site) => <option key={site.key} value={site.key}>{site.name} — {site.url}</option>)}
-              </select>
-            </label>
+            <div class="field mt-3"><span>Local WordPress sites</span>
+              <div class="mt-2 flex flex-wrap gap-3">
+                {(status?.local_sites || []).map(site => <label class="flex items-center gap-2 text-sm" key={site.key}>
+                  <input type="checkbox" checked={form.site_keys.includes(site.key)} onChange={e => set({site_keys:(e.target as HTMLInputElement).checked ? [...form.site_keys,site.key] : form.site_keys.filter(k=>k!==site.key)})} />
+                  {site.name} — {site.url}
+                </label>)}
+              </div>
+            </div>
+            {(existing?.targets || []).map(target => <p class="text-xs" key={target.site_key}>
+              {target.site_key}: {target.delivery_state}{target.published_url && <> · <a href={target.published_url} target="_blank" rel="noreferrer">{target.published_url}</a></>}{target.last_error && ` · ${target.last_error}`}
+            </p>)}
             <div class="mt-3 flex flex-wrap items-end justify-between gap-3">
               <label class="field"><span>Schedule via local WordPress fixture plugin</span><input type="datetime-local" class="input" value={form.scheduled_at} onInput={e=>set({scheduled_at:(e.target as HTMLInputElement).value})} /></label>
               <div class="mb-0.5 flex items-center gap-2">
-                <button class="btn btn-secondary" onClick={refreshWpStatus} disabled={!existing?.wp_post_id}>Refresh WP status</button>
-                <button class="btn btn-secondary" onClick={scheduleLocal} disabled={scheduling || !existing || !form.scheduled_at || existing.status !== "approved"}>Schedule local</button>
-                <button class="btn btn-secondary" onClick={approve} disabled={approving || !hasContent || !form.site_key}>Approve revision</button>
-                <button class="btn btn-secondary" onClick={publishNow} disabled={publishing || saving || !hasContent || !wpConnected || !existing || !["approved", "failed", "staged"].includes(existing.status)}>
+                <button class="btn btn-secondary" onClick={refreshWpStatus} disabled={!existing?.targets?.some(t=>t.wp_post_id)}>Refresh WP status</button>
+                <button class="btn btn-secondary" onClick={scheduleLocal} disabled={scheduling || !existing || !form.scheduled_at || !existing.targets?.some(t=>["approved","failed","scheduled"].includes(t.delivery_state))}>Schedule local</button>
+                <button class="btn btn-secondary" onClick={approve} disabled={approving || !hasContent || !form.site_keys.length}>Approve revision</button>
+                <button class="btn btn-secondary" onClick={publishNow} disabled={publishing || saving || !hasContent || !wpConnected || !existing || !existing.targets?.some(t=>["approved","failed","staged"].includes(t.delivery_state))}>
                   {publishing ? <Loader2 size={16} class="animate-spin" /> : <Send size={16} />} Stage draft
                 </button>
                 <button class="btn btn-primary" onClick={save} disabled={saving || publishing}>

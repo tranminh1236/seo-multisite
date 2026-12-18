@@ -91,3 +91,19 @@ CREATE TABLE IF NOT EXISTS proxy_cursor (
   last_id INTEGER NOT NULL DEFAULT 0
 );
 INSERT OR IGNORE INTO proxy_cursor (id, last_id) VALUES (1, 0);
+-- One approved article revision can be delivered independently to many sites.
+CREATE TABLE IF NOT EXISTS post_targets (
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  site_key TEXT NOT NULL,
+  approved_at TEXT,
+  content_fingerprint TEXT NOT NULL DEFAULT '',
+  wp_post_id INTEGER,
+  published_url TEXT,
+  delivery_state TEXT NOT NULL DEFAULT 'draft',
+  scheduled_at TEXT,
+  last_error TEXT,
+  updated_at TEXT DEFAULT (datetime('now')),
+  PRIMARY KEY (post_id, site_key)
+);
+INSERT OR IGNORE INTO post_targets (post_id, site_key, approved_at, content_fingerprint, wp_post_id, published_url, delivery_state, last_error, updated_at)
+SELECT post_id, site_key, approved_at, content_fingerprint, wp_post_id, published_url, delivery_state, last_error, updated_at FROM site_posts;

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { CredentialBinding } from "@clawnify/connections";
 import { initDB, query, get, run } from "./db";
-import { scheduleDelivery, cancelDelivery, verifyDelivery } from "./queue";
+import { cancelDelivery, verifyDelivery } from "./queue";
 import { generateArticle, generateIdeas, type PlanContext } from "./ai";
 import { publicSites, upsertLocalPost, scheduleLocalPost, localPostStatus } from "./local-sites";
 import { crawlSource, safeUrl } from "./crawl";
@@ -50,49 +50,40 @@ async function fingerprint(post: { title: string; content_html: string; meta_des
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
-// Delivery creates or updates a draft on the selected local fixture only.
-async function publishPost(env: Env["Bindings"], id: number): Promise<{ ok: boolean; url?: string; error?: string } | null> {
-  const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
+type Target = { post_id: number; site_key: string; approved_at: string | null; content_fingerprint: string; wp_post_id: number | null; published_url: string | null; delivery_state: string; scheduled_at: string | null; last_error: string | null };
+async function targets(id: number): Promise<Target[]> { return query<Target>("SELECT * FROM post_targets WHERE post_id=? ORDER BY site_key", [id]); }
+async function postWithTargets(id: number) {
+  const post = await get<any>("SELECT * FROM posts WHERE id=?", [id]);
   if (!post) return null;
-  const target = await get<any>("SELECT * FROM site_posts WHERE post_id = ?", [id]);
-  if (!target?.approved_at || target.content_fingerprint !== await fingerprint(post)) {
-    return { ok: false, error: "Current article revision needs approval" };
-  }
-  if (!post.content_html?.trim()) return { ok: false, error: "Article has no content" };
-  if (target.delivery_state === "staged") return { ok: true, url: target.published_url };
-  try {
-    const result = await upsertLocalPost(env, target.site_key, { ...post, wp_post_id: target.wp_post_id });
-    await run("UPDATE site_posts SET wp_post_id = ?, published_url = ?, delivery_state = 'staged', last_error = NULL, updated_at = datetime('now') WHERE post_id = ?", [result.id, result.url, id]);
-    await run("UPDATE posts SET status = 'staged', wp_post_id = ?, published_url = ?, error = NULL, updated_at = datetime('now') WHERE id = ?", [result.id, result.url, id]);
-    return { ok: true, url: result.url };
-  } catch (e) {
-    const error = e instanceof Error ? e.message : "WordPress request failed";
-    await run("UPDATE site_posts SET delivery_state = 'failed', last_error = ?, updated_at = datetime('now') WHERE post_id = ?", [error, id]);
-    await run("UPDATE posts SET status = 'failed', error = ?, updated_at = datetime('now') WHERE id = ?", [error, id]);
-    return { ok: false, error };
-  }
+  const rows = await targets(id);
+  return { ...post, site_key: rows[0]?.site_key || null, site_keys: rows.map(t=>t.site_key), targets: rows };
 }
-
-// Reconcile an article's queue job with its current schedule. Enqueues a
-// delivery when scheduled with a future time; cancels a prior job on
-// reschedule/unschedule. No-op in local dev (no CLAWNIFY_TOKEN).
-async function syncSchedule(
-  env: Env["Bindings"],
-  origin: string,
-  postId: number,
-  status: string,
-  scheduledAt: string | null,
-  existingJobId: string | null,
-): Promise<void> {
-  const token = env.CLAWNIFY_TOKEN;
-  if (existingJobId && token) await cancelDelivery(token, existingJobId);
-
-  let newJobId: string | null = null;
-  const approved = await get<any>("SELECT approved_at FROM site_posts WHERE post_id = ?", [postId]);
-  if (token && approved?.approved_at && status === "scheduled" && scheduledAt && publicSites(env).length) {
-    newJobId = await scheduleDelivery({ token, origin, postId, runAt: scheduledAt });
+async function summarizePost(id: number): Promise<void> {
+  const rows = await targets(id);
+  const statuses = rows.map(t=>t.delivery_state);
+  const status = statuses.includes("failed") ? "failed" : statuses.every(s=>s==="published") && rows.length ? "published" : statuses.includes("scheduled") ? "scheduled" : statuses.includes("staged") ? "staged" : statuses.every(s=>s==="approved") && rows.length ? "approved" : "draft";
+  await run("UPDATE posts SET status=?, updated_at=datetime('now') WHERE id=?", [status,id]);
+}
+async function publishPost(env: Env["Bindings"], id: number): Promise<{ results: Array<{site_key:string;ok:boolean;url?:string;error?:string}> } | null> {
+  const post = await get<any>("SELECT * FROM posts WHERE id=?", [id]);
+  if (!post) return null;
+  const rows = await targets(id);
+  const results = [];
+  for (const target of rows) {
+    if (!target.approved_at || target.content_fingerprint !== await fingerprint(post)) { results.push({site_key:target.site_key,ok:false,error:"Current revision needs approval"}); continue; }
+    if (["staged","scheduled","published"].includes(target.delivery_state)) { results.push({site_key:target.site_key,ok:true,url:target.published_url || undefined}); continue; }
+    try {
+      const result = await upsertLocalPost(env,target.site_key,{...post,wp_post_id:target.wp_post_id});
+      await run("UPDATE post_targets SET wp_post_id=?,published_url=?,delivery_state='staged',last_error=NULL,updated_at=datetime('now') WHERE post_id=? AND site_key=?",[result.id,result.url,id,target.site_key]);
+      results.push({site_key:target.site_key,ok:true,url:result.url});
+    } catch(e) {
+      const error = e instanceof Error ? e.message : "WordPress failed";
+      await run("UPDATE post_targets SET delivery_state='failed',last_error=?,updated_at=datetime('now') WHERE post_id=? AND site_key=?",[error,id,target.site_key]);
+      results.push({site_key:target.site_key,ok:false,error});
+    }
   }
-  await run("UPDATE posts SET queue_job_id = ? WHERE id = ?", [newJobId, postId]);
+  await summarizePost(id);
+  return { results };
 }
 
 async function planContext(planId: number | null | undefined): Promise<PlanContext | null> {
@@ -127,7 +118,7 @@ app.get("/api/posts/:id/seo", async (c) => {
   const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
   if (!post) return c.json({ error: "Article not found" }, 404);
   const sources = await query<{url:string}>("SELECT url FROM article_sources WHERE post_id = ?", [id]);
-  const target = await get<any>("SELECT site_key FROM site_posts WHERE post_id = ?", [id]);
+  const target = await get<any>("SELECT site_key FROM post_targets WHERE post_id = ? ORDER BY site_key LIMIT 1", [id]);
   const siteUrl = publicSites(c.env).find(s=>s.key===target?.site_key)?.url;
   return c.json({ issues: auditSeo(post, sources.map(s=>s.url), siteUrl), method: "local heuristic, not Rank Math plugin" });
 });
@@ -135,14 +126,14 @@ app.post("/api/posts/:id/approve", async (c) => {
   const id = Number(c.req.param("id"));
   const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
   if (!post) return c.json({ error: "Article not found" }, 404);
-  const target = await get<any>("SELECT * FROM site_posts WHERE post_id = ?", [id]);
-  if (!target) return c.json({ error: "Select a local site first" }, 400);
+  const selected = await targets(id);
+  if (!selected.length) return c.json({ error: "Select a local site first" }, 400);
   if (!post.title?.trim() || !post.content_html?.trim()) return c.json({ error: "Title and content required" }, 400);
   const sources = await query<{url:string}>("SELECT url FROM article_sources WHERE post_id = ?", [id]);
   const issues = auditSeo(post, sources.map(s=>s.url));
   if (issues.some(issue=>issue.severity==="error")) return c.json({ error: issues.filter(i=>i.severity==="error").map(i=>i.message).join("; ") }, 400);
   const hash = await fingerprint(post);
-  await run("UPDATE site_posts SET approved_at = datetime('now'), content_fingerprint = ?, delivery_state = 'approved', updated_at = datetime('now') WHERE post_id = ?", [hash, id]);
+  await run("UPDATE post_targets SET approved_at = datetime('now'), content_fingerprint = ?, delivery_state = 'approved', updated_at = datetime('now') WHERE post_id = ?", [hash, id]);
   await run("UPDATE posts SET status = 'approved' WHERE id = ?", [id]);
   return c.json({ ok: true });
 });
@@ -358,7 +349,7 @@ app.post("/api/posts/:id/synthesize", async (c) => {
   try {
     const article = await generateArticle(c.env, { keyword: post.keyword, title: post.title || undefined, plan: await planContext(post.plan_id), sources });
     await run("UPDATE posts SET title=?, meta_description=?, content_html=?, status='draft', updated_at=datetime('now') WHERE id=?", [article.title, article.meta_description, article.content_html, id]);
-    await run("UPDATE site_posts SET approved_at=NULL, delivery_state='draft' WHERE post_id=?", [id]);
+    await run("UPDATE post_targets SET approved_at=NULL, delivery_state='draft' WHERE post_id=?", [id]);
     return c.json(await get("SELECT * FROM posts WHERE id=?", [id]));
   } catch (e) { return c.json({ error: e instanceof Error ? e.message : "Synthesis failed" }, 502); }
 });
@@ -405,76 +396,43 @@ app.get("/api/posts/calendar", async (c) => {
 });
 
 app.get("/api/posts/:id", async (c) => {
-  const post = await get("SELECT p.*, sp.site_key FROM posts p LEFT JOIN site_posts sp ON sp.post_id = p.id WHERE p.id = ?", [Number(c.req.param("id"))]);
-  if (!post) return c.json({ error: "Not found" }, 404);
-  return c.json(post);
+  const post = await postWithTargets(Number(c.req.param("id")));
+  return post ? c.json(post) : c.json({ error: "Not found" }, 404);
 });
 
 app.post("/api/posts", async (c) => {
-  const { plan_id, title, keyword, meta_description, content_html, status, scheduled_at, site_key } = await c.req.json<{
-    site_key?: string;
-    plan_id?: number | null; title?: string; keyword?: string; meta_description?: string;
-    content_html?: string; status?: string; scheduled_at?: string | null;
-  }>();
-  if (scheduled_at || status === "scheduled") return c.json({ error: "Scheduling is unavailable in local MVP" }, 400);
-  if (site_key && !publicSites(c.env).some(s => s.key === site_key)) return c.json({ error: "Unknown local site" }, 400);
-  const postStatus = "draft";
-  const result = await run(
-    `INSERT INTO posts (plan_id, title, keyword, meta_description, content_html, status, scheduled_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [plan_id ?? null, title || "", keyword || "", meta_description || "", content_html || "", postStatus, scheduled_at || null],
-  );
-  const postId = Number(result.lastInsertRowid);
-  if (site_key) await run("INSERT INTO site_posts (post_id, site_key, content_fingerprint) VALUES (?, ?, '')", [postId, site_key]);
-  return c.json(await get("SELECT * FROM posts WHERE id = ?", [postId]), 201);
+  const body = await c.req.json<any>();
+  if (body.scheduled_at || body.status === "scheduled") return c.json({ error: "Use local scheduling endpoint" }, 400);
+  const keys: string[] = body.site_keys || (body.site_key ? [body.site_key] : []);
+  if (!Array.isArray(keys) || keys.some(k=>typeof k!=="string" || !publicSites(c.env).some(s=>s.key===k))) return c.json({ error: "Unknown local site" }, 400);
+  const result = await run("INSERT INTO posts (plan_id,title,keyword,meta_description,content_html,status) VALUES (?,?,?,?,?,'draft')",[body.plan_id??null,body.title||"",body.keyword||"",body.meta_description||"",body.content_html||""]);
+  const id = Number(result.lastInsertRowid);
+  for (const key of new Set(keys)) await run("INSERT INTO post_targets (post_id,site_key) VALUES (?,?)",[id,key]);
+  return c.json(await postWithTargets(id),201);
 });
 
 app.put("/api/posts/:id", async (c) => {
   const id = Number(c.req.param("id"));
-  const existing = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
-  if (!existing) return c.json({ error: "Not found" }, 404);
-  const body = await c.req.json<{
-    plan_id?: number | null; title?: string; keyword?: string; meta_description?: string;
-    content_html?: string; status?: string; scheduled_at?: string | null; site_key?: string;
-  }>();
-  if (body.site_key && !publicSites(c.env).some(s => s.key === body.site_key)) return c.json({ error: "Unknown local site" }, 400);
-
-  if (body.scheduled_at || body.status === "scheduled") return c.json({ error: "Scheduling is unavailable in local MVP" }, 400);
-  const status = body.status ?? existing.status;
-  if (status === "scheduled") {
-    const approval = await get<any>("SELECT approved_at, content_fingerprint FROM site_posts WHERE post_id = ?", [id]);
-    const revision = { title: body.title ?? existing.title, content_html: body.content_html ?? existing.content_html, meta_description: body.meta_description ?? existing.meta_description };
-    if (!approval?.approved_at || approval.content_fingerprint !== await fingerprint(revision)) return c.json({ error: "Approve this revision before scheduling" }, 400);
+  const existing = await get<any>("SELECT * FROM posts WHERE id=?",[id]);
+  if (!existing) return c.json({error:"Not found"},404);
+  const body = await c.req.json<any>();
+  if (body.scheduled_at || body.status === "scheduled") return c.json({error:"Use local scheduling endpoint"},400);
+  const currentTargets = await targets(id);
+  const keys: string[] | undefined = body.site_keys || (body.site_key ? [body.site_key] : undefined);
+  if (keys && (!Array.isArray(keys) || keys.some(k=>typeof k!=="string" || !publicSites(c.env).some(s=>s.key===k)))) return c.json({error:"Unknown local site"},400);
+  if (keys && currentTargets.some(t=>!keys.includes(t.site_key) && t.wp_post_id)) return c.json({error:"Cannot remove a site that already has a WordPress post"},409);
+  await run("UPDATE posts SET plan_id=?,title=?,keyword=?,meta_description=?,content_html=?,updated_at=datetime('now') WHERE id=?",[body.plan_id!==undefined?body.plan_id:existing.plan_id,body.title??existing.title,body.keyword??existing.keyword,body.meta_description??existing.meta_description,body.content_html??existing.content_html,id]);
+  if (keys) {
+    for (const key of new Set(keys)) await run("INSERT OR IGNORE INTO post_targets (post_id,site_key) VALUES (?,?)",[id,key]);
+    for (const target of currentTargets) if (!keys.includes(target.site_key)) await run("DELETE FROM post_targets WHERE post_id=? AND site_key=?",[id,target.site_key]);
   }
-  const scheduledAt = body.scheduled_at !== undefined ? body.scheduled_at : existing.scheduled_at;
-  await run(
-    `UPDATE posts SET plan_id = ?, title = ?, keyword = ?, meta_description = ?,
-       content_html = ?, status = ?, scheduled_at = ?, updated_at = datetime('now')
-     WHERE id = ?`,
-    [
-      body.plan_id !== undefined ? body.plan_id : existing.plan_id,
-      body.title ?? existing.title,
-      body.keyword ?? existing.keyword,
-      body.meta_description ?? existing.meta_description,
-      body.content_html ?? existing.content_html,
-      status,
-      scheduledAt,
-      id,
-    ],
-  );
-  const target = await get<any>("SELECT * FROM site_posts WHERE post_id = ?", [id]);
-  if (body.site_key && body.site_key !== target?.site_key) {
-    await run("INSERT INTO site_posts (post_id, site_key, content_fingerprint) VALUES (?, ?, '') ON CONFLICT(post_id) DO UPDATE SET site_key=excluded.site_key, approved_at=NULL, content_fingerprint='', wp_post_id=NULL, published_url=NULL, delivery_state='draft'", [id, body.site_key]);
-    await run("UPDATE posts SET status = 'draft', wp_post_id = NULL, published_url = NULL WHERE id = ?", [id]);
-  } else if (target && (body.title !== undefined || body.content_html !== undefined || body.meta_description !== undefined)) {
-    const current = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
-    if (target.content_fingerprint !== await fingerprint(current)) {
-      await run("UPDATE site_posts SET approved_at=NULL, delivery_state='draft' WHERE post_id=?", [id]);
-      await run("UPDATE posts SET status='draft' WHERE id=?", [id]);
-    }
+  const current = await get<any>("SELECT * FROM posts WHERE id=?",[id]);
+  const currentHash = await fingerprint(current);
+  if ((await targets(id)).some(t=>t.approved_at && t.content_fingerprint !== currentHash)) {
+    await run("UPDATE post_targets SET approved_at=NULL,delivery_state='draft' WHERE post_id=?",[id]);
   }
-  if (status === "scheduled") await syncSchedule(c.env, new URL(c.req.url).origin, id, status, scheduledAt || null, existing.queue_job_id ?? null);
-  return c.json(await get("SELECT * FROM posts WHERE id = ?", [id]));
+  await summarizePost(id);
+  return c.json(await postWithTargets(id));
 });
 
 app.delete("/api/posts/:id", async (c) => {
@@ -490,41 +448,49 @@ app.delete("/api/posts/:id", async (c) => {
 // ── Publish (manual — "publish now" from the dashboard) ──
 
 app.post("/api/posts/:id/publish", async (c) => {
-  const id = Number(c.req.param("id"));
-  const result = await publishPost(c.env, id);
-  if (!result) return c.json({ error: "Article not found" }, 404);
-  if (!result.ok) return c.json({ error: result.error || "Publish failed" }, 400);
-  return c.json(result);
+  const result = await publishPost(c.env,Number(c.req.param("id")));
+  return result ? c.json(result) : c.json({error:"Article not found"},404);
 });
-
 app.post("/api/posts/:id/refresh-wp-status", async (c) => {
   const id = Number(c.req.param("id"));
-  const target = await get<any>("SELECT * FROM site_posts WHERE post_id = ?", [id]);
-  if (!target?.wp_post_id) return c.json({ error: "No WordPress post to refresh" }, 404);
-  try {
-    const result = await localPostStatus(c.env, target.site_key, target.wp_post_id);
-    const state = result.status === "publish" ? "published" : result.status === "future" ? "scheduled" : "staged";
-    await run("UPDATE site_posts SET delivery_state=?, published_url=?, updated_at=datetime('now') WHERE post_id=?", [state, result.url, id]);
-    await run("UPDATE posts SET status=?, published_url=?, published_at=CASE WHEN ?='published' THEN datetime('now') ELSE published_at END, updated_at=datetime('now') WHERE id=?", [state, result.url, state, id]);
-    return c.json({ status: state, url: result.url, site_key: target.site_key });
-  } catch (e) { return c.json({ error: e instanceof Error ? e.message : "Status refresh failed" }, 502); }
+  if (!await get("SELECT id FROM posts WHERE id=?",[id])) return c.json({error:"Article not found"},404);
+  const results = [];
+  for (const target of await targets(id)) {
+    if (!target.wp_post_id) {results.push({site_key:target.site_key,status:target.delivery_state});continue;}
+    try {
+      const result = await localPostStatus(c.env,target.site_key,target.wp_post_id);
+      const state = result.status === "publish" ? "published" : result.status === "future" ? "scheduled" : "staged";
+      await run("UPDATE post_targets SET delivery_state=?,published_url=?,last_error=NULL,updated_at=datetime('now') WHERE post_id=? AND site_key=?",[state,result.url,id,target.site_key]);
+      results.push({site_key:target.site_key,status:state,url:result.url});
+    } catch(e) {results.push({site_key:target.site_key,status:target.delivery_state,error:e instanceof Error?e.message:"Refresh failed"});}
+  }
+  await summarizePost(id);
+  return c.json({results});
 });
-
-// WordPress fixture plugin owns the clock. External key makes retries idempotent.
 app.post("/api/posts/:id/schedule-local", async (c) => {
   const id = Number(c.req.param("id"));
-  const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
-  const target = await get<any>("SELECT * FROM site_posts WHERE post_id = ?", [id]);
-  if (!post || !target) return c.json({ error: "Article or site not found" }, 404);
-  if (!target.approved_at || target.content_fingerprint !== await fingerprint(post)) return c.json({ error: "Approve current revision first" }, 400);
-  const { scheduled_at } = await c.req.json<{ scheduled_at?: string }>();
-  if (!scheduled_at) return c.json({ error: "scheduled_at required" }, 400);
-  try {
-    const result = await scheduleLocalPost(c.env, target.site_key, { externalKey: `open-seo:${target.site_key}:${id}`, title: post.title, contentHtml: post.content_html, metaDescription: post.meta_description, scheduledAt: scheduled_at });
-    await run("UPDATE site_posts SET wp_post_id=?, published_url=?, delivery_state='scheduled', last_error=NULL, updated_at=datetime('now') WHERE post_id=?", [result.id, result.url, id]);
-    await run("UPDATE posts SET wp_post_id=?, published_url=?, status='scheduled', scheduled_at=?, error=NULL, updated_at=datetime('now') WHERE id=?", [result.id, result.url, scheduled_at, id]);
-    return c.json(result);
-  } catch (e) { return c.json({ error: e instanceof Error ? e.message : "Schedule failed" }, 502); }
+  const post = await get<any>("SELECT * FROM posts WHERE id=?",[id]);
+  if (!post) return c.json({error:"Article not found"},404);
+  const {scheduled_at,site_keys} = await c.req.json<{scheduled_at?:string;site_keys?:string[]}>();
+  if (!scheduled_at || !Number.isFinite(Date.parse(scheduled_at))) return c.json({error:"scheduled_at required"},400);
+  const selected = (await targets(id)).filter(t=>!site_keys || site_keys.includes(t.site_key));
+  if (!selected.length) return c.json({error:"No selected sites"},400);
+  const results = [];
+  for (const target of selected) {
+    if (!target.approved_at || target.content_fingerprint !== await fingerprint(post)) {results.push({site_key:target.site_key,ok:false,error:"Approve current revision first"});continue;}
+    if (target.delivery_state === "published" || (target.delivery_state === "scheduled" && target.scheduled_at === scheduled_at)) {results.push({site_key:target.site_key,ok:true,id:target.wp_post_id,url:target.published_url,status:target.delivery_state});continue;}
+    try {
+      const result = await scheduleLocalPost(c.env,target.site_key,{externalKey:`open-seo:${target.site_key}:${id}`,title:post.title,contentHtml:post.content_html,metaDescription:post.meta_description,scheduledAt:scheduled_at});
+      await run("UPDATE post_targets SET wp_post_id=?,published_url=?,delivery_state='scheduled',scheduled_at=?,last_error=NULL,updated_at=datetime('now') WHERE post_id=? AND site_key=?",[result.id,result.url,scheduled_at,id,target.site_key]);
+      results.push({site_key:target.site_key,ok:true,...result});
+    } catch(e) {
+      const error = e instanceof Error?e.message:"Schedule failed";
+      await run("UPDATE post_targets SET delivery_state='failed',last_error=?,updated_at=datetime('now') WHERE post_id=? AND site_key=?",[error,id,target.site_key]);
+      results.push({site_key:target.site_key,ok:false,error});
+    }
+  }
+  await summarizePost(id);
+  return c.json({results});
 });
 
 // ── Scheduled delivery (called by the Clawnify queue at scheduled_at) ──

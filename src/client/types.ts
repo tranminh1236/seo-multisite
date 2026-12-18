@@ -15,6 +15,8 @@ export interface Post {
   id: number;
   plan_id: number | null;
   site_key?: string | null;
+  site_keys?: string[];
+  targets?: Array<{site_key:string;delivery_state:string;wp_post_id:number|null;published_url:string|null;last_error:string|null;scheduled_at:string|null}>;
   title: string;
   keyword: string;
   meta_description: string;
