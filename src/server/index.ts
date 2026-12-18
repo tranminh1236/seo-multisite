@@ -7,6 +7,7 @@ import { publicSites, upsertLocalPost, scheduleLocalPost, localPostStatus } from
 import { crawlSource, safeUrl } from "./crawl";
 import { parseProxyLines, encryptProxy, maskedProxy, gatewayUrl, decryptProxy } from "./proxies";
 import { auditSeo } from "./seo";
+import { proxyRequest, type ProxyStore } from "./proxy-transport";
 import { researchConnected, discoverKeywords, researchCompetitors } from "./research";
 import { refreshRankings } from "./measure";
 import { suggestImprovements } from "./optimize";
@@ -37,6 +38,7 @@ type Env = {
     SERP_FIXTURE?: string;
     PROXY_ENCRYPTION_KEY?: string;
     PROXY_GATEWAY_URL?: string;
+    PROXY_GATEWAY_TOKEN?: string;
   };
 };
 
@@ -173,6 +175,15 @@ app.post("/api/research/competitors", async (c) => {
 
 // A source belongs to one article and is deduplicated by canonical URL.
 app.get("/api/posts/:id/sources", async (c) => c.json(await query("SELECT id, url, title, excerpt, fetched_at FROM article_sources WHERE post_id = ? ORDER BY id", [Number(c.req.param("id"))])));
+function proxyStore(): ProxyStore {
+  return {
+    eligible: () => query<any>("SELECT id, encrypted_url, masked_url FROM proxy_pool WHERE cooldown_until IS NULL OR cooldown_until < datetime('now') ORDER BY id"),
+    cursor: async () => (await get<{last_id:number}>("SELECT last_id FROM proxy_cursor WHERE id=1"))?.last_id || 0,
+    used: async (id) => { await run("UPDATE proxy_cursor SET last_id=? WHERE id=1", [id]); },
+    failed: async (id, reason) => { await run("UPDATE proxy_pool SET failures=failures+1, cooldown_until=datetime('now', '+10 minutes'), last_error=? WHERE id=?", [reason, id]); },
+  };
+}
+
 app.post("/api/posts/:id/sources", async (c) => {
   const id = Number(c.req.param("id"));
   if (!await get("SELECT id FROM posts WHERE id = ?", [id])) return c.json({ error: "Article not found" }, 404);
@@ -187,7 +198,9 @@ app.post("/api/posts/:id/sources", async (c) => {
       if (host && Date.now() - Date.parse(host.last_fetched_at + "Z") < 60_000) return c.json({ error: "Source rate limit: wait 60 seconds" }, 429);
       await run("INSERT INTO crawl_hosts (hostname, last_fetched_at) VALUES (?, datetime('now')) ON CONFLICT(hostname) DO UPDATE SET last_fetched_at=datetime('now')", [url.hostname]);
     }
-    const source = await crawlSource(c.env, url.href, body.mode!);
+    const source = await crawlSource(c.env, url.href, body.mode!, body.mode === "live"
+      ? ((target: RequestInfo | URL) => proxyRequest(c.env, String(target), proxyStore())) as typeof fetch
+      : fetch);
     const contentHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source.excerpt.toLowerCase())))].map(b=>b.toString(16).padStart(2,"0")).join("");
     if (await get("SELECT 1 FROM source_fingerprints WHERE post_id=? AND content_hash=?", [id, contentHash])) return c.json({ error: "Duplicate source content" }, 409);
     await run("INSERT INTO article_sources (post_id, url, title, excerpt) VALUES (?, ?, ?, ?)", [id, source.url, source.title, source.excerpt]);
@@ -212,8 +225,11 @@ app.post("/api/proxies/:id/check", async (c) => {
   try {
     const gateway = gatewayUrl(c.env);
     if (!gateway) return c.json({ error: "Local proxy gateway is not configured" }, 503);
+    if (!c.env.PROXY_GATEWAY_TOKEN) return c.json({ error: "Gateway token is not configured" }, 503);
+    const host = (c.env.CRAWL_ALLOWED_HOSTS || "").split(",").map(s=>s.trim()).find(Boolean);
+    if (!host) return c.json({ error: "No allowed crawl host is configured" }, 503);
     const proxy = await decryptProxy(c.env, row.encrypted_url);
-    const response = await fetch(gateway, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ proxy, target: "https://example.org/" }), signal: AbortSignal.timeout(5000) });
+    const response = await fetch(gateway, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${c.env.PROXY_GATEWAY_TOKEN}` }, body: JSON.stringify({ proxy, target: `https://${host}/robots.txt` }), signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error(`Gateway responded ${response.status}`);
     await run("UPDATE proxy_pool SET failures=0, cooldown_until=NULL, last_checked_at=datetime('now'), last_error=NULL WHERE id=?", [id]);
     return c.json({ ok: true });

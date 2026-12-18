@@ -85,3 +85,9 @@ CREATE TABLE IF NOT EXISTS source_fingerprints (
   content_hash TEXT NOT NULL,
   PRIMARY KEY(post_id, content_hash)
 );
+
+CREATE TABLE IF NOT EXISTS proxy_cursor (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  last_id INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO proxy_cursor (id, last_id) VALUES (1, 0);
