@@ -9,6 +9,7 @@ import { Produce } from "./components/produce";
 import { Publish } from "./components/publish";
 import { Measure } from "./components/measure";
 import { Optimize } from "./components/optimize";
+import { Videos } from "./components/videos";
 import { Backlinks } from "./components/backlinks";
 import { Composer } from "./components/composer";
 import { PageSkeleton } from "./components/ui";
@@ -19,6 +20,7 @@ export function App() {
 
   const renderStage = () => {
     switch (view) {
+      case "videos": return <Videos />;
       case "backlinks": return <Backlinks />;
       case "research": return <Research navigate={navigate} />;
       case "publish": return <Publish navigate={navigate} />;
@@ -56,6 +58,7 @@ export function App() {
 // Pipeline order; Produce is the app's home ("/"), opened from the app name.
 const HOST_NAV = [{ items: [
   { id: "research", label: "Research", icon: "search", href: "/research" },
+  { id: "videos", label: "Video", icon: "video", href: "/videos" },
   { id: "produce", label: "Produce", icon: "sparkles", href: "/produce", home: true },
   { id: "publish", label: "Publish", icon: "send", href: "/publish" },
   { id: "measure", label: "Measure", icon: "bar-chart-3", href: "/measure" },
