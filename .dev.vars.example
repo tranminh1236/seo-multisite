@@ -10,3 +10,5 @@ PROXY_ENCRYPTION_KEY=
 # A local gateway is required to check imported proxies; no gateway means checks are disabled.
 PROXY_GATEWAY_URL=http://127.0.0.1:8999/fetch
 PROXY_GATEWAY_TOKEN=replace-with-random-local-token
+# SDK draft API: distinct tokens (24+ chars) for each registered site.
+# SDK_SITE_TOKENS={"a":"replace-with-32-random-characters-a","b":"replace-with-32-random-characters-b"}

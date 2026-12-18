@@ -112,3 +112,25 @@ CREATE TABLE IF NOT EXISTS post_operation_locks (
   owner TEXT NOT NULL,
   expires_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS backlinks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_site TEXT NOT NULL,
+  source_url TEXT NOT NULL,
+  target_site TEXT NOT NULL,
+  target_url TEXT NOT NULL,
+  anchor TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'planned',
+  checked_at TEXT,
+  last_error TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  updated_at TEXT DEFAULT (datetime('now')),
+  UNIQUE(source_site, source_url, target_site, target_url)
+);
+CREATE TABLE IF NOT EXISTS sdk_requests (
+  site_key TEXT NOT NULL,
+  request_key TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  PRIMARY KEY(site_key,request_key)
+);

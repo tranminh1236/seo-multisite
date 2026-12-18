@@ -9,6 +9,7 @@ import { Produce } from "./components/produce";
 import { Publish } from "./components/publish";
 import { Measure } from "./components/measure";
 import { Optimize } from "./components/optimize";
+import { Backlinks } from "./components/backlinks";
 import { Composer } from "./components/composer";
 import { PageSkeleton } from "./components/ui";
 
@@ -18,6 +19,7 @@ export function App() {
 
   const renderStage = () => {
     switch (view) {
+      case "backlinks": return <Backlinks />;
       case "research": return <Research navigate={navigate} />;
       case "publish": return <Publish navigate={navigate} />;
       case "measure": return <Measure navigate={navigate} />;
@@ -57,5 +59,6 @@ const HOST_NAV = [{ items: [
   { id: "produce", label: "Produce", icon: "sparkles", href: "/produce", home: true },
   { id: "publish", label: "Publish", icon: "send", href: "/publish" },
   { id: "measure", label: "Measure", icon: "bar-chart-3", href: "/measure" },
+  { id: "backlinks", label: "Backlinks", icon: "link", href: "/backlinks" },
   { id: "optimize", label: "Optimize", icon: "zap", href: "/optimize" },
 ] }];
