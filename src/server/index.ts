@@ -3,7 +3,7 @@ import type { CredentialBinding } from "@clawnify/connections";
 import { initDB, query, get, run } from "./db";
 import { cancelDelivery, verifyDelivery } from "./queue";
 import { generateArticle, generateIdeas, type PlanContext } from "./ai";
-import { publicSites, upsertLocalPost, scheduleLocalPost, localPostStatus } from "./local-sites";
+import { publicSites, upsertLocalPost, scheduleLocalPost, localPostStatus, cancelLocalSchedule } from "./local-sites";
 import { crawlSource, safeUrl } from "./crawl";
 import { parseProxyLines, encryptProxy, maskedProxy, gatewayUrl, decryptProxy } from "./proxies";
 import { auditSeo } from "./seo";
@@ -45,8 +45,8 @@ type Env = {
 // Publish one article to WordPress and record the outcome on its row. Shared by
 // the manual "publish now" endpoint and the scheduled /internal/publish
 // delivery.
-async function fingerprint(post: { title: string; content_html: string; meta_description: string }): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify([post.title, post.content_html, post.meta_description]));
+async function fingerprint(post: { title: string; content_html: string; meta_description: string; keyword?: string }): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify([post.title, post.content_html, post.meta_description, post.keyword || ""]));
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -61,7 +61,7 @@ async function postWithTargets(id: number) {
 async function summarizePost(id: number): Promise<void> {
   const rows = await targets(id);
   const statuses = rows.map(t=>t.delivery_state);
-  const status = statuses.includes("failed") ? "failed" : statuses.every(s=>s==="published") && rows.length ? "published" : statuses.includes("scheduled") ? "scheduled" : statuses.includes("staged") ? "staged" : statuses.every(s=>s==="approved") && rows.length ? "approved" : "draft";
+  const status = statuses.some(s=>["failed","cancel_failed"].includes(s)) ? "failed" : statuses.every(s=>s==="published") && rows.length ? "published" : statuses.includes("scheduled") ? "scheduled" : statuses.includes("staged") ? "staged" : statuses.every(s=>s==="approved") && rows.length ? "approved" : "draft";
   await run("UPDATE posts SET status=?, updated_at=datetime('now') WHERE id=?", [status,id]);
 }
 async function publishPost(env: Env["Bindings"], id: number): Promise<{ results: Array<{site_key:string;ok:boolean;url?:string;error?:string}> } | null> {
@@ -70,7 +70,7 @@ async function publishPost(env: Env["Bindings"], id: number): Promise<{ results:
   const rows = await targets(id);
   const results = [];
   for (const target of rows) {
-    if (!target.approved_at || target.content_fingerprint !== await fingerprint(post)) { results.push({site_key:target.site_key,ok:false,error:"Current revision needs approval"}); continue; }
+    if (target.delivery_state === "cancel_failed" || !target.approved_at || target.content_fingerprint !== await fingerprint(post)) { results.push({site_key:target.site_key,ok:false,error:"Current revision needs approval or cancellation recovery"}); continue; }
     if (["staged","scheduled","published"].includes(target.delivery_state)) { results.push({site_key:target.site_key,ok:true,url:target.published_url || undefined}); continue; }
     try {
       const result = await upsertLocalPost(env,target.site_key,{...post,wp_post_id:target.wp_post_id});
@@ -84,6 +84,42 @@ async function publishPost(env: Env["Bindings"], id: number): Promise<{ results:
   }
   await summarizePost(id);
   return { results };
+}
+
+async function withPostLock(id: number, action: () => Promise<Response>): Promise<Response> {
+  const owner = crypto.randomUUID();
+  await run("INSERT INTO post_operation_locks (post_id,owner,expires_at) VALUES (?, ?, datetime('now', '+2 minutes')) ON CONFLICT(post_id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE expires_at < datetime('now')",[id,owner]);
+  const held = await get<{owner:string}>("SELECT owner FROM post_operation_locks WHERE post_id=?",[id]);
+  if (held?.owner !== owner) return Response.json({error:"Article operation in progress; retry shortly"},{status:409});
+  try { return await action(); }
+  finally { await run("DELETE FROM post_operation_locks WHERE post_id=? AND owner=?",[id,owner]); }
+}
+
+async function cancelFutureTargets(env: Env["Bindings"], id: number): Promise<Array<{site_key:string;status:string;error?:string}>> {
+  const results = [];
+  for (const target of await targets(id)) {
+    if (!["scheduled","cancel_failed"].includes(target.delivery_state)) continue;
+    try {
+      const result = await cancelLocalSchedule(env,target.site_key,`open-seo:${target.site_key}:${id}`);
+      if (result.status === "draft" && target.wp_post_id) {
+        const verified = await localPostStatus(env,target.site_key,target.wp_post_id);
+        if (verified.status !== "draft") throw new Error(`Cancellation verification returned ${verified.status}`);
+      }
+      if (result.status === "draft" || result.status === "missing") {
+        await run("UPDATE post_targets SET delivery_state='draft',approved_at=NULL,scheduled_at=NULL,last_error=NULL,updated_at=datetime('now') WHERE post_id=? AND site_key=?",[id,target.site_key]);
+        results.push({site_key:target.site_key,status:"cancelled"});
+      } else {
+        await run("UPDATE post_targets SET delivery_state='published',last_error='Already published before cancellation',updated_at=datetime('now') WHERE post_id=? AND site_key=?",[id,target.site_key]);
+        results.push({site_key:target.site_key,status:"published",error:"Already published before cancellation"});
+      }
+    } catch(e) {
+      const error = e instanceof Error ? e.message : "Cancellation failed";
+      await run("UPDATE post_targets SET delivery_state='cancel_failed',last_error=?,updated_at=datetime('now') WHERE post_id=? AND site_key=?",[error,id,target.site_key]);
+      results.push({site_key:target.site_key,status:"cancel_failed",error});
+    }
+  }
+  await summarizePost(id);
+  return results;
 }
 
 async function planContext(planId: number | null | undefined): Promise<PlanContext | null> {
@@ -124,9 +160,11 @@ app.get("/api/posts/:id/seo", async (c) => {
 });
 app.post("/api/posts/:id/approve", async (c) => {
   const id = Number(c.req.param("id"));
+  return withPostLock(id, async () => {
   const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
   if (!post) return c.json({ error: "Article not found" }, 404);
   const selected = await targets(id);
+  if (selected.some(t=>["scheduled","cancel_failed","published"].includes(t.delivery_state))) return c.json({error:"Cancel a scheduled target before reapproving"},409);
   if (!selected.length) return c.json({ error: "Select a local site first" }, 400);
   if (!post.title?.trim() || !post.content_html?.trim()) return c.json({ error: "Title and content required" }, 400);
   const sources = await query<{url:string}>("SELECT url FROM article_sources WHERE post_id = ?", [id]);
@@ -136,6 +174,19 @@ app.post("/api/posts/:id/approve", async (c) => {
   await run("UPDATE post_targets SET approved_at = datetime('now'), content_fingerprint = ?, delivery_state = 'approved', updated_at = datetime('now') WHERE post_id = ?", [hash, id]);
   await run("UPDATE posts SET status = 'approved' WHERE id = ?", [id]);
   return c.json({ ok: true });
+  });
+});
+
+app.post("/api/posts/:id/revoke-approval", async (c) => {
+  const id = Number(c.req.param("id"));
+  return withPostLock(id, async () => {
+    if (!await get("SELECT id FROM posts WHERE id=?",[id])) return c.json({error:"Not found"},404);
+    const results = await cancelFutureTargets(c.env,id);
+    if (results.some(r=>r.error)) return c.json({error:"Some schedules could not be cancelled",results},409);
+    await run("UPDATE post_targets SET approved_at=NULL,delivery_state=CASE WHEN delivery_state='published' THEN 'published' ELSE 'draft' END WHERE post_id=?",[id]);
+    await summarizePost(id);
+    return c.json({ok:true,results});
+  });
 });
 
 // ── Research: keyword discovery + competitor SERP ──
@@ -341,6 +392,7 @@ app.post("/api/generate", async (c) => {
 
 app.post("/api/posts/:id/synthesize", async (c) => {
   const id = Number(c.req.param("id"));
+  return withPostLock(id, async () => {
   const post = await get<any>("SELECT * FROM posts WHERE id = ?", [id]);
   if (!post) return c.json({ error: "Article not found" }, 404);
   const sources = await query<{url:string;title:string;excerpt:string}>("SELECT url, title, excerpt FROM article_sources WHERE post_id=? ORDER BY id LIMIT 5", [id]);
@@ -348,10 +400,13 @@ app.post("/api/posts/:id/synthesize", async (c) => {
   if (!c.env.OPENROUTER_API_KEY) return c.json({ error: "OPENROUTER_API_KEY is required for sourced synthesis" }, 503);
   try {
     const article = await generateArticle(c.env, { keyword: post.keyword, title: post.title || undefined, plan: await planContext(post.plan_id), sources });
+    const cancellations = await cancelFutureTargets(c.env, id);
+    if (cancellations.some(r => r.error)) return c.json({error:"Synthesis was not saved because a schedule could not be cancelled",results:cancellations},409);
     await run("UPDATE posts SET title=?, meta_description=?, content_html=?, status='draft', updated_at=datetime('now') WHERE id=?", [article.title, article.meta_description, article.content_html, id]);
     await run("UPDATE post_targets SET approved_at=NULL, delivery_state='draft' WHERE post_id=?", [id]);
     return c.json(await get("SELECT * FROM posts WHERE id=?", [id]));
   } catch (e) { return c.json({ error: e instanceof Error ? e.message : "Synthesis failed" }, 502); }
+  });
 });
 
 // ── Posts (articles) ──
@@ -377,20 +432,13 @@ app.get("/api/posts", async (c) => {
 });
 
 app.get("/api/posts/calendar", async (c) => {
-  const month = c.req.query("month"); // YYYY-MM
-  if (!month) return c.json({ error: "month param required (YYYY-MM)" }, 400);
-  const from = `${month}-01T00:00:00`;
-  const [y, m] = month.split("-").map(Number);
-  const lastDay = new Date(y, m, 0).getDate();
-  const to = `${month}-${String(lastDay).padStart(2, "0")}T23:59:59`;
-  const rows = await query<any>(
-    "SELECT * FROM posts WHERE scheduled_at >= ? AND scheduled_at <= ? ORDER BY scheduled_at ASC",
-    [from, to],
-  );
-  const grouped: Record<string, any[]> = {};
-  for (const post of rows) {
-    const day = post.scheduled_at?.slice(0, 10) || "unscheduled";
-    (grouped[day] ||= []).push(post);
+  const month = c.req.query("month");
+  if (!month || !/^\d{4}-\d{2}$/.test(month)) return c.json({error:"month must be YYYY-MM"},400);
+  const rows = await query<any>("SELECT p.*, pt.site_key, pt.scheduled_at AS target_scheduled_at, pt.delivery_state AS target_state FROM post_targets pt JOIN posts p ON p.id=pt.post_id WHERE pt.scheduled_at >= ? AND pt.scheduled_at < ? ORDER BY pt.scheduled_at",[`${month}-01`,`${month}-31T23:59:59.999Z`]);
+  const grouped: Record<string,any[]> = {};
+  for (const row of rows) {
+    row.scheduled_at = row.target_scheduled_at;
+    (grouped[row.target_scheduled_at.slice(0,10)] ||= []).push(row);
   }
   return c.json(grouped);
 });
@@ -413,11 +461,19 @@ app.post("/api/posts", async (c) => {
 
 app.put("/api/posts/:id", async (c) => {
   const id = Number(c.req.param("id"));
+  return withPostLock(id, async () => {
   const existing = await get<any>("SELECT * FROM posts WHERE id=?",[id]);
   if (!existing) return c.json({error:"Not found"},404);
   const body = await c.req.json<any>();
   if (body.scheduled_at || body.status === "scheduled") return c.json({error:"Use local scheduling endpoint"},400);
   const currentTargets = await targets(id);
+  const nextHash = await fingerprint({title:body.title??existing.title,content_html:body.content_html??existing.content_html,meta_description:body.meta_description??existing.meta_description,keyword:body.keyword??existing.keyword});
+  const changed = nextHash !== await fingerprint(existing);
+  if (changed) {
+    const cancellations = await cancelFutureTargets(c.env,id);
+    if (cancellations.some(r=>r.error)) return c.json({error:"Revision was not saved because a schedule could not be cancelled",results:cancellations},409);
+  }
+
   const keys: string[] | undefined = body.site_keys || (body.site_key ? [body.site_key] : undefined);
   if (keys && (!Array.isArray(keys) || keys.some(k=>typeof k!=="string" || !publicSites(c.env).some(s=>s.key===k)))) return c.json({error:"Unknown local site"},400);
   if (keys && currentTargets.some(t=>!keys.includes(t.site_key) && t.wp_post_id)) return c.json({error:"Cannot remove a site that already has a WordPress post"},409);
@@ -433,25 +489,31 @@ app.put("/api/posts/:id", async (c) => {
   }
   await summarizePost(id);
   return c.json(await postWithTargets(id));
+  });
 });
 
 app.delete("/api/posts/:id", async (c) => {
   const id = Number(c.req.param("id"));
+  return withPostLock(id, async () => {
+  const cancellations = await cancelFutureTargets(c.env,id);
+  if (cancellations.some(r=>r.error)) return c.json({error:"Article retained because a schedule could not be cancelled",results:cancellations},409);
+  if ((await targets(id)).some(t=>t.delivery_state==="published")) return c.json({error:"Published WordPress posts are retained; article cannot be deleted"},409);
   const existing = await get<any>("SELECT queue_job_id FROM posts WHERE id = ?", [id]);
   if (existing?.queue_job_id && c.env.CLAWNIFY_TOKEN) {
     await cancelDelivery(c.env.CLAWNIFY_TOKEN, existing.queue_job_id);
   }
   await run("DELETE FROM posts WHERE id = ?", [id]);
   return c.json({ ok: true });
+  });
 });
 
 // ── Publish (manual — "publish now" from the dashboard) ──
 
-app.post("/api/posts/:id/publish", async (c) => {
+app.post("/api/posts/:id/publish", async (c) => withPostLock(Number(c.req.param("id")), async () => {
   const result = await publishPost(c.env,Number(c.req.param("id")));
   return result ? c.json(result) : c.json({error:"Article not found"},404);
-});
-app.post("/api/posts/:id/refresh-wp-status", async (c) => {
+}));
+app.post("/api/posts/:id/refresh-wp-status", async (c) => withPostLock(Number(c.req.param("id")), async () => {
   const id = Number(c.req.param("id"));
   if (!await get("SELECT id FROM posts WHERE id=?",[id])) return c.json({error:"Article not found"},404);
   const results = [];
@@ -459,16 +521,17 @@ app.post("/api/posts/:id/refresh-wp-status", async (c) => {
     if (!target.wp_post_id) {results.push({site_key:target.site_key,status:target.delivery_state});continue;}
     try {
       const result = await localPostStatus(c.env,target.site_key,target.wp_post_id);
-      const state = result.status === "publish" ? "published" : result.status === "future" ? "scheduled" : "staged";
-      await run("UPDATE post_targets SET delivery_state=?,published_url=?,last_error=NULL,updated_at=datetime('now') WHERE post_id=? AND site_key=?",[state,result.url,id,target.site_key]);
+      const state = result.status === "publish" ? "published" : result.status === "future" ? (target.delivery_state === "cancel_failed" ? "cancel_failed" : "scheduled") : target.delivery_state === "cancel_failed" || target.delivery_state === "scheduled" ? "draft" : "staged";
+      await run("UPDATE post_targets SET delivery_state=?,published_url=?,last_error=CASE WHEN ?='cancel_failed' THEN last_error ELSE NULL END,approved_at=CASE WHEN ?='draft' THEN NULL ELSE approved_at END,scheduled_at=CASE WHEN ?='draft' THEN NULL ELSE scheduled_at END,updated_at=datetime('now') WHERE post_id=? AND site_key=?",[state,result.url,state,state,state,id,target.site_key]);
       results.push({site_key:target.site_key,status:state,url:result.url});
     } catch(e) {results.push({site_key:target.site_key,status:target.delivery_state,error:e instanceof Error?e.message:"Refresh failed"});}
   }
   await summarizePost(id);
   return c.json({results});
-});
+}));
 app.post("/api/posts/:id/schedule-local", async (c) => {
   const id = Number(c.req.param("id"));
+  return withPostLock(id, async () => {
   const post = await get<any>("SELECT * FROM posts WHERE id=?",[id]);
   if (!post) return c.json({error:"Article not found"},404);
   const {scheduled_at,site_keys} = await c.req.json<{scheduled_at?:string;site_keys?:string[]}>();
@@ -477,7 +540,7 @@ app.post("/api/posts/:id/schedule-local", async (c) => {
   if (!selected.length) return c.json({error:"No selected sites"},400);
   const results = [];
   for (const target of selected) {
-    if (!target.approved_at || target.content_fingerprint !== await fingerprint(post)) {results.push({site_key:target.site_key,ok:false,error:"Approve current revision first"});continue;}
+    if (target.delivery_state === "cancel_failed" || !target.approved_at || target.content_fingerprint !== await fingerprint(post)) {results.push({site_key:target.site_key,ok:false,error:"Resolve cancellation and approve current revision first"});continue;}
     if (target.delivery_state === "published" || (target.delivery_state === "scheduled" && target.scheduled_at === scheduled_at)) {results.push({site_key:target.site_key,ok:true,id:target.wp_post_id,url:target.published_url,status:target.delivery_state});continue;}
     try {
       const result = await scheduleLocalPost(c.env,target.site_key,{externalKey:`open-seo:${target.site_key}:${id}`,title:post.title,contentHtml:post.content_html,metaDescription:post.meta_description,scheduledAt:scheduled_at});
@@ -485,12 +548,13 @@ app.post("/api/posts/:id/schedule-local", async (c) => {
       results.push({site_key:target.site_key,ok:true,...result});
     } catch(e) {
       const error = e instanceof Error?e.message:"Schedule failed";
-      await run("UPDATE post_targets SET delivery_state='failed',last_error=?,updated_at=datetime('now') WHERE post_id=? AND site_key=?",[error,id,target.site_key]);
+      await run("UPDATE post_targets SET delivery_state='cancel_failed',last_error=?,scheduled_at=?,updated_at=datetime('now') WHERE post_id=? AND site_key=?",[error,scheduled_at,id,target.site_key]);
       results.push({site_key:target.site_key,ok:false,error});
     }
   }
   await summarizePost(id);
   return c.json({results});
+  });
 });
 
 // ── Scheduled delivery (called by the Clawnify queue at scheduled_at) ──

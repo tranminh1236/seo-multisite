@@ -49,8 +49,7 @@ export async function throughProxy(proxyRaw, targetRaw, options = {}) {
   const allow = (options.allowedHosts || '').split(',').map(s => s.trim().toLowerCase());
   if (!allow.includes(target.hostname.toLowerCase())) throw Error('Destination host is not allowed');
   const pinned = await resolvePublic(target.hostname, options.lookup || dns.lookup);
-  const proxyHost = options.testProxyMap?.[proxy.hostname] || proxy.hostname;
-  if (!options.testProxyMap?.[proxy.hostname]) await resolvePublic(proxy.hostname, options.lookup || dns.lookup);
+  const proxyHost = options.testProxyMap?.[proxy.hostname] || await resolvePublic(proxy.hostname, options.lookup || dns.lookup);
   const socket = proxy.protocol === 'https:'
     ? tls.connect({ host: proxyHost, port: Number(proxy.port || 443), servername: proxy.hostname, rejectUnauthorized: true })
     : net.connect({ host: proxyHost, port: Number(proxy.port || 80) });

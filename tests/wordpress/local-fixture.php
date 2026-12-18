@@ -27,6 +27,29 @@ add_action('rest_api_init', function () {
     },
   ]);
 });
+add_action('rest_api_init', function () {
+  register_rest_route('open-seo/v1', '/cancel', [
+    'methods' => 'POST',
+    'permission_callback' => fn() => current_user_can('edit_posts'),
+    'callback' => function (WP_REST_Request $request) {
+      $key = sanitize_text_field($request->get_param('external_key'));
+      if (!$key) return new WP_Error('missing_key', 'External key required', ['status' => 400]);
+      $ids = get_posts(['post_type' => 'post', 'post_status' => 'any', 'meta_key' => '_open_seo_external_key', 'meta_value' => $key, 'fields' => 'ids', 'posts_per_page' => 1]);
+      if (!$ids) return ['status' => 'missing'];
+      $id = (int) $ids[0];
+      $status = get_post_status($id);
+      if ($status === 'publish') return ['status' => 'published', 'id' => $id];
+      if ($status === 'future') {
+        $updated = wp_update_post(['ID' => $id, 'post_status' => 'draft'], true);
+        if (is_wp_error($updated)) return $updated;
+        wp_clear_scheduled_hook('publish_future_post', [$id]);
+      }
+      $verified = get_post_status($id);
+      if ($verified !== 'draft') return new WP_Error('cancel_not_verified', 'Schedule could not be cancelled', ['status' => 409]);
+      return ['status' => 'draft', 'id' => $id];
+    },
+  ]);
+});
 add_action('wp_head', function () {
   if (!is_single()) return;
   $id = get_queried_object_id();

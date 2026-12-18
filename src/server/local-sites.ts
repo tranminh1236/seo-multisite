@@ -33,7 +33,7 @@ export async function upsertLocalPost(env: SiteEnv, siteKey: string, post: {
   if (!site) throw new Error("Local WordPress site is not configured");
   const endpoint = `${site.url.replace(/\/$/, "")}/wp-json/wp/v2/posts${post.wp_post_id ? `/${post.wp_post_id}` : ""}`;
   const response = await fetch(endpoint, {
-    method: "POST", redirect: "manual",
+    method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
     headers: { Authorization: `Basic ${btoa(`${site.username}:${site.password}`)}`, "Content-Type": "application/json" },
     body: JSON.stringify({ title: post.title, content: post.content_html, excerpt: post.meta_description, status: "draft" }),
   });
@@ -50,7 +50,7 @@ export async function scheduleLocalPost(env: SiteEnv, siteKey: string, input: {
   const at = Date.parse(input.scheduledAt);
   if (!Number.isFinite(at) || at <= Date.now() + 60_000) throw new Error("Schedule at least one minute in the future");
   const response = await fetch(`${site.url.replace(/\/$/, "")}/wp-json/open-seo/v1/schedule`, {
-    method: "POST", redirect: "manual",
+    method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
     headers: { Authorization: `Basic ${btoa(`${site.username}:${site.password}`)}`, "Content-Type": "application/json" },
     body: JSON.stringify({ external_key: input.externalKey, title: input.title, content_html: input.contentHtml, meta_description: input.metaDescription, scheduled_at: input.scheduledAt }),
   });
@@ -68,4 +68,18 @@ export async function localPostStatus(env: SiteEnv, siteKey: string, wpPostId: n
   const result = await response.json().catch(() => ({})) as { status?: string; link?: string; message?: string };
   if (!response.ok || !result.status || !result.link) throw new Error(result.message || `WordPress responded ${response.status}`);
   return { status: result.status, url: result.link };
+}
+
+/** Cancel a future fixture post; never removes a published WordPress post. */
+export async function cancelLocalSchedule(env: SiteEnv, siteKey: string, externalKey: string): Promise<{ status: string; id?: number }> {
+  const site = localSites(env).find(s => s.key === siteKey);
+  if (!site) throw new Error("Local WordPress site is not configured");
+  const response = await fetch(`${site.url.replace(/\/$/, "")}/wp-json/open-seo/v1/cancel`, {
+    method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
+    headers: { Authorization: `Basic ${btoa(`${site.username}:${site.password}`)}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ external_key: externalKey }),
+  });
+  const result = await response.json().catch(() => ({})) as { status?: string; id?: number; message?: string };
+  if (!response.ok || !result.status) throw new Error(result.message || `WordPress responded ${response.status}`);
+  return { status: result.status, id: result.id };
 }

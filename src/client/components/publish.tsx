@@ -98,9 +98,9 @@ export function Publish({ navigate }: { navigate: (p: string) => void }) {
                   {day && <div class="tnum mb-1 px-1 text-xs text-muted">{day}</div>}
                   <div class="space-y-1">
                     {dayPosts.map((p) => (
-                      <button key={p.id} onClick={() => navigate(`/compose/${p.id}`)} title={p.title}
+                      <button key={`${p.id}:${p.site_key}`} onClick={() => navigate(`/compose/${p.id}`)} title={`${p.site_key || "site"} · ${p.scheduled_at || ""} · ${p.title}`}
                         class="block w-full truncate rounded-xs bg-surface-sunken px-1.5 py-0.5 text-left text-xs transition-colors hover:bg-border">
-                        {p.title || p.keyword || "Untitled"}
+                        {p.site_key || "site"} · {p.scheduled_at ? new Date(p.scheduled_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : ""} · {p.title || p.keyword || "Untitled"}
                       </button>
                     ))}
                   </div>

@@ -1,3 +1,4 @@
+import { sanitizeHtml } from "../sanitize";
 import { useState, useEffect } from "preact/hooks";
 import { Sparkles, Save, Send, Loader2 } from "lucide-preact";
 import { api } from "../api";
@@ -11,11 +12,11 @@ interface Form {
   title: string;
   meta_description: string;
   content_html: string;
-  scheduled_at: string; // datetime-local value
+  schedule_by_site: Record<string,string>;
   site_keys: string[];
 }
 
-const EMPTY: Form = { plan_id: null, keyword: "", title: "", meta_description: "", content_html: "", scheduled_at: "", site_keys: [] };
+const EMPTY: Form = { plan_id: null, keyword: "", title: "", meta_description: "", content_html: "", schedule_by_site: {}, site_keys: [] };
 
 export function Composer({ editId, navigate }: { editId: number | null; navigate: (p: string) => void }) {
   const { plans, createPost, updatePost, generateArticle, status } = useApp();
@@ -44,7 +45,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
         title: p.title,
         meta_description: p.meta_description,
         content_html: p.content_html,
-        scheduled_at: toLocalInput(p.scheduled_at),
+        schedule_by_site: Object.fromEntries((p.targets || []).map(t=>[t.site_key,toLocalInput(t.scheduled_at)])),
         site_keys: p.site_keys || (p.site_key ? [p.site_key] : []),
       });
     }).catch(() => {});
@@ -74,7 +75,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
       scheduled_at: scheduledIso,
       site_keys: form.site_keys,
     };
-    if (existing) { const p = await updatePost(existing.id, payload); return p?.id ?? existing.id; }
+    if (existing) { const p = await updatePost(existing.id, payload); if (!p) setExisting(await api<Post>("GET", `/api/posts/${existing.id}`)); return p?.id ?? null; }
     const p = await createPost(payload); return p?.id ?? null;
   };
 
@@ -100,6 +101,11 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
       if (id) { await api("POST", `/api/posts/${id}/approve`); setExisting(await api<Post>("GET", `/api/posts/${id}`)); navigate(`/compose/${id}`); }
     } finally { setApproving(false); }
   };
+  const revokeApproval = async () => {
+    if (!existing) return;
+    try { await api("POST", `/api/posts/${existing.id}/revoke-approval`); setExisting(await api<Post>("GET", `/api/posts/${existing.id}`)); }
+    catch(e) { setSourceError(e instanceof Error ? e.message : "Revocation failed"); setExisting(await api<Post>("GET", `/api/posts/${existing.id}`)); }
+  };
   const synthesize = async () => {
     if (!existing) return;
     setSynthesizing(true);
@@ -124,11 +130,12 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
     try { const result = await api<{issues:Array<{code:string;severity:string;message:string}>}>("GET", `/api/posts/${existing.id}/seo`); setSeoIssues(result.issues); }
     catch(e) { setSourceError(e instanceof Error ? e.message : "SEO check failed"); }
   };
-  const scheduleLocal = async () => {
-    if (!existing || !form.scheduled_at) return;
+  const scheduleLocal = async (siteKey: string) => {
+    const time = form.schedule_by_site[siteKey];
+    if (!existing || !time) return;
     setScheduling(true);
     try {
-      const result = await api<{results:Array<{site_key:string;ok:boolean;error?:string}>}>("POST", `/api/posts/${existing.id}/schedule-local`, { scheduled_at: fromLocalInput(form.scheduled_at) });
+      const result = await api<{results:Array<{site_key:string;ok:boolean;error?:string}>}>("POST", `/api/posts/${existing.id}/schedule-local`, { scheduled_at: fromLocalInput(time), site_keys: [siteKey] });
       setSourceError(result.results.filter(r=>!r.ok).map(r=>`${r.site_key}: ${r.error}`).join("; "));
       setExisting(await api<Post>("GET", `/api/posts/${existing.id}`));
     } catch(e) { setSourceError(e instanceof Error ? e.message : "Schedule failed"); }
@@ -216,7 +223,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
           {hasContent && (
             <div class="card-zone">
               <SubHeading>Preview</SubHeading>
-              <div class="article-prose mt-2" dangerouslySetInnerHTML={{ __html: form.content_html }} />
+              <div class="article-prose mt-2" dangerouslySetInnerHTML={{ __html: sanitizeHtml(form.content_html) }} />
             </div>
           )}
 
@@ -234,13 +241,21 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
               </div>
             </div>
             {(existing?.targets || []).map(target => <p class="text-xs" key={target.site_key}>
-              {target.site_key}: {target.delivery_state}{target.published_url && <> · <a href={target.published_url} target="_blank" rel="noreferrer">{target.published_url}</a></>}{target.last_error && ` · ${target.last_error}`}
+              {target.site_key}: {target.delivery_state}{target.scheduled_at && ` · ${new Date(target.scheduled_at).toLocaleString()}`}{target.published_url && <> · <a href={target.published_url} target="_blank" rel="noreferrer">{target.published_url}</a></>}{target.last_error && ` · ${target.last_error}`}
             </p>)}
             <div class="mt-3 flex flex-wrap items-end justify-between gap-3">
-              <label class="field"><span>Schedule via local WordPress fixture plugin</span><input type="datetime-local" class="input" value={form.scheduled_at} onInput={e=>set({scheduled_at:(e.target as HTMLInputElement).value})} /></label>
+              <div class="w-full space-y-2">
+                <span class="text-xs text-muted">Schedule each site through its local WordPress plugin</span>
+                {form.site_keys.map(key => <div class="flex flex-wrap items-end gap-2" key={key}>
+                  <label class="field"><span>{key} · {existing?.targets?.find(t=>t.site_key===key)?.delivery_state || "draft"}</span>
+                    <input type="datetime-local" class="input" value={form.schedule_by_site[key] || ""} onInput={e=>set({schedule_by_site:{...form.schedule_by_site,[key]:(e.target as HTMLInputElement).value}})} />
+                  </label>
+                  <button class="btn btn-secondary" onClick={()=>scheduleLocal(key)} disabled={scheduling || !existing || !form.schedule_by_site[key] || !existing.targets?.some(t=>t.site_key===key && ["approved","failed","scheduled"].includes(t.delivery_state))}>Schedule {key}</button>
+                </div>)}
+              </div>
               <div class="mb-0.5 flex items-center gap-2">
                 <button class="btn btn-secondary" onClick={refreshWpStatus} disabled={!existing?.targets?.some(t=>t.wp_post_id)}>Refresh WP status</button>
-                <button class="btn btn-secondary" onClick={scheduleLocal} disabled={scheduling || !existing || !form.scheduled_at || !existing.targets?.some(t=>["approved","failed","scheduled"].includes(t.delivery_state))}>Schedule local</button>
+                <button class="btn btn-secondary" onClick={revokeApproval} disabled={!existing}>Revoke approval</button>
                 <button class="btn btn-secondary" onClick={approve} disabled={approving || !hasContent || !form.site_keys.length}>Approve revision</button>
                 <button class="btn btn-secondary" onClick={publishNow} disabled={publishing || saving || !hasContent || !wpConnected || !existing || !existing.targets?.some(t=>["approved","failed","staged"].includes(t.delivery_state))}>
                   {publishing ? <Loader2 size={16} class="animate-spin" /> : <Send size={16} />} Stage draft

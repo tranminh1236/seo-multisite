@@ -107,3 +107,8 @@ CREATE TABLE IF NOT EXISTS post_targets (
 );
 INSERT OR IGNORE INTO post_targets (post_id, site_key, approved_at, content_fingerprint, wp_post_id, published_url, delivery_state, last_error, updated_at)
 SELECT post_id, site_key, approved_at, content_fingerprint, wp_post_id, published_url, delivery_state, last_error, updated_at FROM site_posts;
+CREATE TABLE IF NOT EXISTS post_operation_locks (
+  post_id INTEGER PRIMARY KEY,
+  owner TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
