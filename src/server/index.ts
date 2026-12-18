@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { sdk } from "./sdk";
+import { backlinks } from "./backlinks";
 import type { CredentialBinding } from "@clawnify/connections";
 import { initDB, query, get, run } from "./db";
 import { cancelDelivery, verifyDelivery } from "./queue";
@@ -31,6 +33,7 @@ type Env = {
     WORDPRESS_SITE_URL?: string;
     WORDPRESS_USERNAME?: string;
     WORDPRESS_PASSWORD?: string;
+    SDK_SITE_TOKENS?: string;
     LOCAL_WP_SITES?: string;
     ENABLE_LOCAL_PUBLISH?: string;
     CRAWL_ALLOWED_HOSTS?: string;
@@ -135,6 +138,9 @@ app.use("*", async (c, next) => {
   initDB(c.env);
   await next();
 });
+
+app.route("/api/backlinks", backlinks);
+app.route("/api/sdk", sdk);
 
 // ── Status ──
 
