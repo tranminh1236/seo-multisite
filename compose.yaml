@@ -1,0 +1,18 @@
+services:
+  openseo:
+    image: ${OPENSEO_IMAGE:-ghcr.io/tranminh1236/seo-multisite:latest}
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${OPENSEO_BIND:-127.0.0.1}:${OPENSEO_PORT:-8787}:8787"
+    volumes:
+      - openseo_data:/app/.wrangler/state
+      - ./.dev.vars:/app/.dev.vars:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+volumes:
+  openseo_data:
