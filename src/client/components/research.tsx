@@ -13,8 +13,8 @@ const DIFF_BADGE: Record<Difficulty, string> = {
 
 function SourceBadge({ source }: { source: ResearchSource }) {
   return source === "live"
-    ? <span class="badge badge-success">Live SERP</span>
-    : <span class="badge badge-neutral">AI-estimated</span>;
+    ? <span class="badge badge-success">SERP trực tiếp</span>
+    : <span class="badge badge-neutral">AI ước tính</span>;
 }
 
 export function Research({ navigate }: { navigate: (p: string) => void }) {
@@ -67,7 +67,7 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
   };
 
   return (
-    <Page title="Research" actions={
+    <Page title="Nghiên cứu" actions={
       <button class="btn btn-secondary" onClick={() => setCreating((v) => !v)}>
         <Plus size={16} /> New plan
       </button>
@@ -76,15 +76,15 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
       <div class="card overflow-hidden">
         <div class="card-zone">
           <CardTitle actions={live
-            ? <span class="badge badge-success">Live · SerpAPI</span>
-            : <span class="badge badge-neutral">AI-estimated</span>}>Keyword discovery</CardTitle>
+            ? <span class="badge badge-success">Trực tiếp · SerpAPI</span>
+            : <span class="badge badge-neutral">AI ước tính</span>}>Khám phá từ khóa</CardTitle>
           <div class="mt-3 flex flex-wrap items-end gap-3">
-            <label class="field min-w-[240px] flex-1"><span>Seed topic or keyword</span>
+            <label class="field min-w-[240px] flex-1"><span>Chủ đề hoặc từ khóa gốc</span>
               <input class="input" value={seed} placeholder="wordpress seo"
                 onInput={(e) => setSeed((e.target as HTMLInputElement).value)}
                 onKeyDown={(e) => e.key === "Enter" && discover()} />
             </label>
-            <label class="field w-52"><span>Audience (optional)</span>
+            <label class="field w-52"><span>Đối tượng (tùy chọn)</span>
               <input class="input" value={audience} placeholder="small business owners"
                 onInput={(e) => setAudience((e.target as HTMLInputElement).value)}
                 onKeyDown={(e) => e.key === "Enter" && discover()} />
@@ -103,14 +103,14 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
         {discovery && (
           <>
             <div class="card-zone pb-3">
-              <SubHeading count={discovery.ideas.length} extra={<SourceBadge source={discovery.source} />}>Opportunities</SubHeading>
+              <SubHeading count={discovery.ideas.length} extra={<SourceBadge source={discovery.source} />}>Cơ hội</SubHeading>
             </div>
             {discovery.ideas.length === 0 ? (
-              <p class="px-5 pb-5 text-sm text-muted">No ideas returned. Try a broader seed.</p>
+              <p class="px-5 pb-5 text-sm text-muted">Không có ý tưởng nào. Hãy thử chủ đề rộng hơn.</p>
             ) : (
               <div class="overflow-x-auto">
                 <table class="tbl min-w-[50rem]">
-                  <thead><tr><th>Keyword</th><th>Intent</th><th>Difficulty</th><th>Opportunity</th><th class="w-24"></th></tr></thead>
+                  <thead><tr><th>Từ khóa</th><th>Ý định</th><th>Độ khó</th><th>Cơ hội</th><th class="w-24"></th></tr></thead>
                   <tbody>
                     {discovery.ideas.map((k) => (
                       <tr key={k.keyword}>
@@ -136,14 +136,14 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
       {/* Competitor SERP (live-only) */}
       <div class="card overflow-hidden">
         <div class="card-zone">
-          <CardTitle>Competitor SERP</CardTitle>
+          <CardTitle>SERP đối thủ</CardTitle>
           <div class="mt-3 flex flex-wrap items-end gap-3">
-            <label class="field min-w-[240px] flex-1"><span>Keyword to analyze</span>
+            <label class="field min-w-[240px] flex-1"><span>Từ khóa cần phân tích</span>
               <input class="input" value={coSeed} placeholder="best wordpress seo plugin"
                 onInput={(e) => setCoSeed((e.target as HTMLInputElement).value)}
                 onKeyDown={(e) => e.key === "Enter" && analyze()} />
             </label>
-            <select class="input w-auto" aria-label="SERP mode" value={serpMode} onChange={(e) => setSerpMode((e.target as HTMLSelectElement).value as "fixture" | "live")}><option value="fixture">Offline fixture</option><option value="live">Live provider</option></select>
+            <select class="input w-auto" aria-label="Chế độ SERP" value={serpMode} onChange={(e) => setSerpMode((e.target as HTMLSelectElement).value as "fixture" | "live")}><option value="fixture">Dữ liệu mẫu ngoại tuyến</option><option value="live">Nguồn trực tiếp</option></select>
             <button class="btn btn-secondary mb-0.5" onClick={analyze} disabled={coBusy || !coSeed.trim() || (serpMode === "live" && !live)}>
               {coBusy ? <Loader2 size={16} class="animate-spin" /> : <Radar size={16} />} Analyze
             </button>
@@ -157,16 +157,16 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
 
         {competitors && (competitors.live === false ? (
           <div class="card-zone">
-            <p class="text-sm text-muted">No live results. Connect SerpAPI to see who currently ranks.</p>
+            <p class="text-sm text-muted">Chưa có kết quả trực tiếp. Kết nối SerpAPI để xem thứ hạng hiện tại.</p>
           </div>
         ) : (
           <>
             <div class="card-zone pb-3">
-              <SubHeading>{competitors.source === "fixture" ? "Fixture results" : "Ranking now"} · “{competitors.seed}”</SubHeading>
+              <SubHeading>{competitors.source === "fixture" ? "Kết quả mẫu" : "Thứ hạng hiện tại"} · “{competitors.seed}”</SubHeading>
             </div>
             <div class="overflow-x-auto">
               <table class="tbl min-w-[50rem]">
-                <thead><tr><th class="num w-12">#</th><th>Domain</th><th>Title</th><th class="w-12"></th></tr></thead>
+                <thead><tr><th class="num w-12">#</th><th>Tên miền</th><th>Tiêu đề</th><th class="w-12"></th></tr></thead>
                 <tbody>
                   {competitors.competitors.map((c) => (
                     <tr key={c.position + c.url}>
@@ -184,11 +184,11 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
             {competitors.gaps.length > 0 && (
               <>
                 <div class="border-t border-border px-5 pb-3 pt-5">
-                  <SubHeading count={competitors.gaps.length}>Content gaps · what searchers also ask</SubHeading>
+                  <SubHeading count={competitors.gaps.length}>Khoảng trống nội dung · câu hỏi người tìm kiếm quan tâm</SubHeading>
                 </div>
                 <div class="overflow-x-auto">
                   <table class="tbl">
-                    <thead><tr><th>Gap keyword or question</th><th class="w-24"></th></tr></thead>
+                    <thead><tr><th>Từ khóa hoặc câu hỏi còn thiếu</th><th class="w-24"></th></tr></thead>
                     <tbody>
                       {competitors.gaps.map((g) => (
                         <tr key={g}>
@@ -213,41 +213,41 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
 
       {/* Content plans: the title row sits on the page, so an empty list is never an empty card. */}
       <section class="space-y-2 pt-2">
-        <CardTitle count={plans.length}>Content plans</CardTitle>
+        <CardTitle count={plans.length}>Kế hoạch nội dung</CardTitle>
 
         {creating && (
           <div class="card p-5">
             <div class="grid gap-3 sm:grid-cols-3">
-              <label class="field"><span>Cluster or pillar topic</span>
-                <input class="input" value={form.name} placeholder="WordPress SEO basics"
+              <label class="field"><span>Cụm hoặc chủ đề trụ cột</span>
+                <input class="input" value={form.name} placeholder="Kiến thức SEO WordPress cơ bản"
                   onInput={(e) => setForm({ ...form, name: (e.target as HTMLInputElement).value })} />
               </label>
-              <label class="field"><span>Primary keyword</span>
+              <label class="field"><span>Từ khóa chính</span>
                 <input class="input" value={form.keyword} placeholder="wordpress seo"
                   onInput={(e) => setForm({ ...form, keyword: (e.target as HTMLInputElement).value })} />
               </label>
-              <label class="field"><span>Target audience</span>
+              <label class="field"><span>Đối tượng mục tiêu</span>
                 <input class="input" value={form.audience} placeholder="small business owners"
                   onInput={(e) => setForm({ ...form, audience: (e.target as HTMLInputElement).value })} />
               </label>
             </div>
             <div class="mt-4 flex justify-end gap-2">
-              <button class="btn btn-ghost" onClick={() => setCreating(false)}>Cancel</button>
-              <button class="btn btn-primary" onClick={submitPlan} disabled={!form.name.trim()}>Create plan</button>
+              <button class="btn btn-ghost" onClick={() => setCreating(false)}>Hủy</button>
+              <button class="btn btn-primary" onClick={submitPlan} disabled={!form.name.trim()}>Tạo kế hoạch</button>
             </div>
           </div>
         )}
 
         {plans.length === 0 && !creating ? (
           <EmptyState
-            title="No content plans yet"
-            hint="A plan groups articles around a pillar topic so you build topical authority. Discover keywords above, or create one, then produce articles against it."
+            title="Chưa có kế hoạch nội dung"
+            hint="Kế hoạch gom các bài viết quanh một chủ đề trụ cột. Khám phá từ khóa ở trên hoặc tạo kế hoạch mới để bắt đầu viết."
             action={<button class="btn btn-secondary" onClick={() => setCreating(true)}><Plus size={16} /> New plan</button>}
           />
         ) : plans.length > 0 && (
           <div class="card overflow-x-auto">
             <table class="tbl min-w-[50rem]">
-              <thead><tr><th>Cluster</th><th>Primary keyword</th><th>Audience</th><th class="w-36"></th></tr></thead>
+              <thead><tr><th>Cụm chủ đề</th><th>Từ khóa chính</th><th>Đối tượng</th><th class="w-36"></th></tr></thead>
               <tbody>
                 {plans.map((p) => (
                   <tr key={p.id}>

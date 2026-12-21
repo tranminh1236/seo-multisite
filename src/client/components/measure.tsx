@@ -6,7 +6,7 @@ import type { Post } from "../types";
 
 function RankCell({ post }: { post: Post }) {
   if (!post.rank_checked_at) return <span class="text-muted">—</span>;
-  if (post.rank == null) return <span class="badge badge-neutral">Not top 10</span>;
+  if (post.rank == null) return <span class="badge badge-neutral">Ngoài top 10</span>;
   const cls = post.rank <= 3 ? "badge-success" : "badge-warning";
   return <span class={`badge ${cls}`}>#{post.rank}</span>;
 }
@@ -40,17 +40,17 @@ export function Measure(_: { navigate: (p: string) => void }) {
   };
 
   return (
-    <Page title="Measure">
+    <Page title="Đo lường">
       {/* Pipeline KPIs (live): a row of tiles, not a card around them. */}
       <section class="space-y-2">
-        <CardTitle>Content pipeline</CardTitle>
+        <CardTitle>Tiến độ nội dung</CardTitle>
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <StatTile value={stats?.total ?? 0} label="Articles" meta={`${stats?.plans ?? 0} plans`} />
-          <StatTile value={stats?.drafts ?? 0} label="Drafts" meta="" />
-          <StatTile value={stats?.scheduled ?? 0} label="Scheduled" meta="" />
-          <StatTile value={stats?.published ?? 0} label="Published" meta={`${publishedRate}% of total`} />
-          <StatTile value={stats?.failed ?? 0} label="Failed" meta="" />
-          <StatTile value={stats?.plans ?? 0} label="Content plans" meta="" />
+          <StatTile value={stats?.total ?? 0} label="Bài viết" meta={`${stats?.plans ?? 0} plans`} />
+          <StatTile value={stats?.drafts ?? 0} label="Bản nháp" meta="" />
+          <StatTile value={stats?.scheduled ?? 0} label="Đã lên lịch" meta="" />
+          <StatTile value={stats?.published ?? 0} label="Đã đăng" meta={`${publishedRate}% of total`} />
+          <StatTile value={stats?.failed ?? 0} label="Thất bại" meta="" />
+          <StatTile value={stats?.plans ?? 0} label="Kế hoạch nội dung" meta="" />
         </div>
       </section>
 
@@ -64,21 +64,21 @@ export function Measure(_: { navigate: (p: string) => void }) {
                 {busy ? <Loader2 size={16} class="animate-spin" /> : <RefreshCw size={16} />} Check rankings
               </button>
             </>
-          }>Keyword rankings</CardTitle>
+          }>Thứ hạng từ khóa</CardTitle>
 
           {!live ? (
             <p class="mt-2 text-sm text-muted">
               Connect SerpAPI in Clawnify → Integrations to track where your published articles rank on Google. Positions are read from live search results, which can't be estimated.
             </p>
           ) : tracked.length === 0 ? (
-            <p class="mt-2 text-sm text-muted">Publish articles to start tracking their live Google positions here.</p>
+            <p class="mt-2 text-sm text-muted">Đăng bài để bắt đầu theo dõi vị trí trên Google tại đây.</p>
           ) : (
             <>
               <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <StatTile value={tracked.length} label="Tracked keywords" meta="" />
-                <StatTile value={onPage1.length} label="On page 1" meta={`of ${tracked.length}`} />
-                <StatTile value={top3.length} label="In top 3" meta="" />
-                <StatTile value={best != null ? `#${best}` : "—"} label="Best position" meta="" />
+                <StatTile value={tracked.length} label="Từ khóa được theo dõi" meta="" />
+                <StatTile value={onPage1.length} label="Ở trang 1" meta={`of ${tracked.length}`} />
+                <StatTile value={top3.length} label="Trong top 3" meta="" />
+                <StatTile value={best != null ? `#${best}` : "—"} label="Vị trí tốt nhất" meta="" />
               </div>
               {note && <p class="mt-3 text-xs text-muted">{note}</p>}
             </>
@@ -87,11 +87,11 @@ export function Measure(_: { navigate: (p: string) => void }) {
         {live && tracked.length > 0 && (
           <div class="overflow-x-auto border-t border-border">
             <table class="tbl min-w-[50rem]">
-              <thead><tr><th>Article</th><th>Keyword</th><th class="num">Position</th><th class="num">Checked</th></tr></thead>
+              <thead><tr><th>Bài viết</th><th>Từ khóa</th><th class="num">Vị trí</th><th class="num">Đã kiểm tra</th></tr></thead>
               <tbody>
                 {tracked.map((p) => (
                   <tr key={p.id}>
-                    <td class="font-medium">{p.published_url ? <a class="text-link underline" href={p.published_url} target="_blank" rel="noreferrer">{p.title || "Untitled"}</a> : p.title || "Untitled"}</td>
+                    <td class="font-medium">{p.published_url ? <a class="text-link underline" href={p.published_url} target="_blank" rel="noreferrer">{p.title || "Chưa có tiêu đề"}</a> : p.title || "Chưa có tiêu đề"}</td>
                     <td>{p.keyword ? <span class="chip">{p.keyword}</span> : <span class="text-muted">—</span>}</td>
                     <td class="num"><RankCell post={p} /></td>
                     <td class="num text-muted">{p.rank_checked_at ? formatDate(p.rank_checked_at) : "—"}</td>
@@ -106,9 +106,9 @@ export function Measure(_: { navigate: (p: string) => void }) {
       {/* Publishing activity (live) */}
       <div class="card">
         <div class="card-zone">
-          <CardTitle count="Last 30 days">Publishing activity</CardTitle>
+          <CardTitle count="30 ngày qua">Hoạt động đăng bài</CardTitle>
           {daily.length === 0 ? (
-            <p class="mt-2 text-sm text-muted">No scheduled activity yet. Schedule articles in Publish to see the cadence here.</p>
+            <p class="mt-2 text-sm text-muted">Chưa có hoạt động theo lịch. Lên lịch bài viết để xem tần suất đăng tại đây.</p>
           ) : (
             <div class="mt-4 flex h-32 items-end gap-1.5">
               {daily.map((d) => (
@@ -125,10 +125,10 @@ export function Measure(_: { navigate: (p: string) => void }) {
       {/* Recent published (live) */}
       {posts.some((p) => p.status === "published") && (
         <section class="space-y-2 pt-2">
-          <CardTitle>Recently published</CardTitle>
+          <CardTitle>Mới đăng</CardTitle>
           <div class="card overflow-x-auto">
             <table class="tbl min-w-[50rem]">
-              <thead><tr><th>Title</th><th>Keyword</th><th class="num">Published</th></tr></thead>
+              <thead><tr><th>Tiêu đề</th><th>Từ khóa</th><th class="num">Đã đăng</th></tr></thead>
               <tbody>
                 {posts.filter((p) => p.status === "published").slice(0, 8).map((p) => (
                   <tr key={p.id}>

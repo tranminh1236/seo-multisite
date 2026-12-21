@@ -57,11 +57,11 @@ export function App() {
 
 // Pipeline order; Produce is the app's home ("/"), opened from the app name.
 const HOST_NAV = [{ items: [
-  { id: "research", label: "Research", icon: "search", href: "/research" },
+  { id: "research", label: "Nghiên cứu", icon: "search", href: "/research" },
   { id: "videos", label: "Video", icon: "video", href: "/videos" },
-  { id: "produce", label: "Produce", icon: "sparkles", href: "/produce", home: true },
-  { id: "publish", label: "Publish", icon: "send", href: "/publish" },
-  { id: "measure", label: "Measure", icon: "bar-chart-3", href: "/measure" },
-  { id: "backlinks", label: "Backlinks", icon: "link", href: "/backlinks" },
-  { id: "optimize", label: "Optimize", icon: "zap", href: "/optimize" },
+  { id: "produce", label: "Soạn bài", icon: "sparkles", href: "/produce", home: true },
+  { id: "publish", label: "Đăng bài", icon: "send", href: "/publish" },
+  { id: "measure", label: "Đo lường", icon: "bar-chart-3", href: "/measure" },
+  { id: "backlinks", label: "Liên kết ngược", icon: "link", href: "/backlinks" },
+  { id: "optimize", label: "Tối ưu", icon: "zap", href: "/optimize" },
 ] }];
