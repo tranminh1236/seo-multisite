@@ -1,0 +1,5 @@
+# Bản mẫu an toàn: không kết nối WordPress và không cho phép đăng bài.
+ENABLE_LOCAL_PUBLISH=false
+LOCAL_WP_SITES=[]
+CRAWL_ALLOWED_HOSTS=
+# Chỉ thêm khóa và website sau khi đã kiểm thử trên môi trường riêng.
