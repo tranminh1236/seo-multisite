@@ -11,14 +11,14 @@ export function ConnectionsPill() {
   const { status } = useApp();
   if (embedded || !status) return null;
   const items = [
-    { key: "ai", label: "AI generation", on: status.ai, Icon: Sparkles },
+    { key: "ai", label: "Tạo nội dung bằng AI", on: status.ai, Icon: Sparkles },
     { key: "wordpress", label: "WordPress", on: status.wordpress_connected, Icon: Globe },
   ];
   const missing = items.filter((i) => !i.on);
   const summary =
     missing.length === 0
-      ? "AI generation ready, WordPress connected"
-      : `Not ready: ${missing.map((m) => m.label).join(", ")}. Connect your site in Clawnify, Integrations`;
+      ? "Đã sẵn sàng tạo nội dung bằng AI và kết nối WordPress"
+      : `Chưa sẵn sàng: ${missing.map((m) => m.label).join(", ")}. Kết nối trang trong Clawnify, mục Tích hợp`;
   // The summary shows on hover and keyboard focus (no native title: it is slow
   // and never appears on focus); screen readers read it as the pill's label.
   return (

@@ -5,7 +5,7 @@ import { api } from "../api";
 import { CardTitle, EmptyState, formatDateTime, fromLocalInput, Page } from "./ui";
 import type { Post } from "../types";
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 
 function shiftMonth(month: string, delta: number): string {
   const [y, m] = month.split("-").map(Number);
@@ -56,34 +56,34 @@ export function Publish({ navigate }: { navigate: (p: string) => void }) {
   const daysInMonth = new Date(y, m, 0).getDate();
   const cells: Array<number | null> = [...Array(firstDow).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
   while (cells.length % 7 !== 0) cells.push(null);
-  const monthLabel = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const monthLabel = new Date(y, m - 1, 1).toLocaleDateString("vi-VN", { month: "long", year: "numeric" });
 
   return (
-    <Page title="Publish">
+    <Page title="Đăng bài">
       {/* Schedule control */}
       <div class="card">
         <div class="card-zone">
-          <CardTitle count={`${drafts.length} eligible`}>Schedule approved articles</CardTitle>
+          <CardTitle count={`${drafts.length} eligible`}>Lên lịch bài đã duyệt</CardTitle>
           <div class="mt-3 flex flex-wrap items-end gap-3">
-            <label class="field"><span>Start date</span>
+            <label class="field"><span>Ngày bắt đầu</span>
               <input type="datetime-local" class="input w-auto" value={start}
                 onInput={(e) => setStart((e.target as HTMLInputElement).value)} />
             </label>
-            <label class="field w-40"><span>Cadence</span>
+            <label class="field w-40"><span>Tần suất</span>
               <select class="input" value={cadence} onChange={(e) => setCadence((e.target as HTMLSelectElement).value as any)}>
-                <option value="1">Every day</option>
-                <option value="2">Every 2 days</option>
-                <option value="7">Every week</option>
+                <option value="1">Hằng ngày</option>
+                <option value="2">Mỗi 2 ngày</option>
+                <option value="7">Hằng tuần</option>
               </select>
             </label>
-            <label class="field w-40"><span>WordPress site</span><select class="input" value={selectedSite} onChange={e=>setSelectedSite((e.target as HTMLSelectElement).value)}><option value="">Choose a site</option>{sites.map(s=><option value={s}>{s}</option>)}</select></label>
+            <label class="field w-40"><span>Trang WordPress</span><select class="input" value={selectedSite} onChange={e=>setSelectedSite((e.target as HTMLSelectElement).value)}><option value="">Chọn trang</option>{sites.map(s=><option value={s}>{s}</option>)}</select></label>
             <button class="btn btn-primary mb-0.5" onClick={scheduleDrafts} disabled={busy || !selectedSite || !drafts.some(p=>p.targets?.some(t=>t.site_key===selectedSite && ["approved","schedule_failed"].includes(t.delivery_state)))}>
               {busy ? <Loader2 size={16} class="animate-spin" /> : <CalendarClock size={16} />}
-              Schedule approved
+              Lên lịch bài đã duyệt
             </button>
           </div>
           {scheduleErrors.length > 0 && <div role="alert" class="mt-2 text-xs text-warning">{scheduleErrors.map(error=><p>{error}</p>)}</div>}
-          {!wp && <p class="mt-2 text-xs text-warning">Connect WordPress in Clawnify → Integrations for scheduled articles to publish.</p>}
+          {!wp && <p class="mt-2 text-xs text-warning">Kết nối WordPress trong Clawnify → Tích hợp để đăng bài theo lịch.</p>}
         </div>
       </div>
 
@@ -92,11 +92,11 @@ export function Publish({ navigate }: { navigate: (p: string) => void }) {
         <div class="card-zone pb-3">
           <CardTitle actions={
             <>
-              <button class="icon-btn" onClick={() => setCalendarMonth(shiftMonth(calendarMonth, -1))} aria-label="Previous month"><ChevronLeft size={16} /></button>
+              <button class="icon-btn" onClick={() => setCalendarMonth(shiftMonth(calendarMonth, -1))} aria-label="Tháng trước"><ChevronLeft size={16} /></button>
               <span class="min-w-[8.5rem] text-center text-sm font-medium">{monthLabel}</span>
-              <button class="icon-btn" onClick={() => setCalendarMonth(shiftMonth(calendarMonth, 1))} aria-label="Next month"><ChevronRight size={16} /></button>
+              <button class="icon-btn" onClick={() => setCalendarMonth(shiftMonth(calendarMonth, 1))} aria-label="Tháng sau"><ChevronRight size={16} /></button>
             </>
-          }>Calendar</CardTitle>
+          }>Lịch</CardTitle>
         </div>
         <div class="px-5 pb-5">
           <div class="mb-1 grid grid-cols-7 gap-px">
@@ -124,9 +124,9 @@ export function Publish({ navigate }: { navigate: (p: string) => void }) {
         </div>
       </div>
 
-      <ArticleTable title="Scheduled" rows={scheduled} navigate={navigate} whenLabel="Scheduled for" whenField="scheduled_at"
+      <ArticleTable title="Đã lên lịch" rows={scheduled} navigate={navigate} whenLabel="Lên lịch lúc" whenField="scheduled_at"
         action={(p) => <button class="btn btn-secondary" onClick={() => publishPost(p.id)} disabled={!wp}><Send size={16} /> Publish now</button>} />
-      <ArticleTable title="Published" rows={published} navigate={navigate} whenLabel="Published" whenField="published_at"
+      <ArticleTable title="Đã đăng" rows={published} navigate={navigate} whenLabel="Đã đăng" whenField="published_at"
         action={(p) => p.published_url ? <a class="icon-btn" href={p.published_url} target="_blank" rel="noreferrer" aria-label={`View ${p.title || "article"} live`}><ExternalLink size={16} /></a> : null} />
     </Page>
   );
@@ -145,7 +145,7 @@ function ArticleTable({ title, rows, navigate, whenLabel, whenField, action }: {
       ) : (
         <div class="card overflow-x-auto">
           <table class="tbl min-w-[50rem]">
-            <thead><tr><th>Title</th><th>Keyword</th><th class="num">{whenLabel}</th><th class="w-32"></th></tr></thead>
+            <thead><tr><th>Tiêu đề</th><th>Từ khóa</th><th class="num">{whenLabel}</th><th class="w-32"></th></tr></thead>
             <tbody>
               {rows.map((p) => (
                 <tr key={p.id}>

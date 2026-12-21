@@ -19,7 +19,7 @@ export default defineConfig({
     },
     proxy: {
       "/api": {
-        target: "http://localhost:8787",
+        target: `http://localhost:${process.env.OPENSEO_API_PORT || "8787"}`,
         changeOrigin: true,
       },
     },

@@ -13,12 +13,12 @@ const STATUS_BADGE: Record<PostStatus, string> = {
 };
 
 const STATUS_LABEL: Record<PostStatus, string> = {
-  draft: "Draft",
-  approved: "Approved",
-  staged: "Staged locally",
-  scheduled: "Scheduled",
-  published: "Published",
-  failed: "Failed",
+  draft: "Bản nháp",
+  approved: "Đã duyệt",
+  staged: "Đã lưu cục bộ",
+  scheduled: "Đã lên lịch",
+  published: "Đã đăng",
+  failed: "Thất bại",
 };
 
 export function StatusBadge({ status }: { status: PostStatus }) {
@@ -111,7 +111,7 @@ export function EmptyState({ title, hint, action }: { title: string; hint?: stri
 /** Loading is the shape of the answer: a toolbar, a card and rows, never a spinner. */
 export function PageSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Loading">
+    <div aria-busy="true" aria-label="Đang tải">
       <div class="flex h-10 items-center border-b border-border px-4">
         <div class="skeleton h-3 w-28" />
       </div>
@@ -137,14 +137,14 @@ export function formatDate(iso: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z");
   if (isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return d.toLocaleDateString("vi-VN", { month: "short", day: "numeric", year: "numeric" });
 }
 
 export function formatDateTime(iso: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z");
   if (isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString("vi-VN", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 /** datetime-local <input> value (YYYY-MM-DDTHH:mm) from an ISO/SQL string. */
@@ -178,7 +178,7 @@ export function StatTile({ value, label, meta }: { value: number | string; label
 export function Phase2Empty({ title, hint }: { title: string; hint: string }) {
   return (
     <div class="flex flex-col items-center justify-center gap-1 px-6 py-12 text-center">
-      <span class="badge badge-neutral mb-2">Phase 2</span>
+      <span class="badge badge-neutral mb-2">Giai đoạn 2</span>
       <p class="text-[0.9375rem] font-semibold">{title}</p>
       <p class="max-w-md text-sm text-muted">{hint}</p>
     </div>

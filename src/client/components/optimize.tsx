@@ -7,8 +7,8 @@ import type { OptimizeSuggestion, ResearchSource } from "../types";
 
 function SourceBadge({ source }: { source: ResearchSource }) {
   return source === "live"
-    ? <span class="badge badge-success">Live SERP</span>
-    : <span class="badge badge-neutral">AI-estimated</span>;
+    ? <span class="badge badge-success">SERP trực tiếp</span>
+    : <span class="badge badge-neutral">AI ước tính</span>;
 }
 
 export function Optimize({ navigate }: { navigate: (p: string) => void }) {
@@ -56,10 +56,10 @@ export function Optimize({ navigate }: { navigate: (p: string) => void }) {
 
   if (editable.length === 0) {
     return (
-      <Page title="Optimize">
+      <Page title="Tối ưu">
         <EmptyState
-          title="No articles to optimize yet"
-          hint="Generate and save an article in Produce, then get concrete, SERP-grounded improvements here."
+          title="Chưa có bài viết để tối ưu"
+          hint="Tạo và lưu bài viết trong Soạn bài, sau đó xem gợi ý cải thiện dựa trên SERP tại đây."
           action={<button class="btn btn-secondary" onClick={() => navigate("/produce")}>Open Produce <ArrowRight size={16} /></button>}
         />
       </Page>
@@ -67,15 +67,15 @@ export function Optimize({ navigate }: { navigate: (p: string) => void }) {
   }
 
   return (
-    <Page title="Optimize">
+    <Page title="Tối ưu">
       <div class="card overflow-hidden">
         <div class="card-zone">
-          <CardTitle>Improve an article</CardTitle>
+          <CardTitle>Cải thiện bài viết</CardTitle>
           <div class="mt-3 flex flex-wrap items-end gap-3">
-            <label class="field min-w-[260px] flex-1"><span>Article</span>
+            <label class="field min-w-[260px] flex-1"><span>Bài viết</span>
               <select class="input" value={selectedId ?? ""}
                 onChange={(e) => { setSelectedId(Number((e.target as HTMLSelectElement).value)); setSuggestions([]); setApplied(0); }}>
-                {editable.map((p) => <option key={p.id} value={p.id}>{p.title || p.keyword || "Untitled"}{p.status === "published" ? " · published" : ""}</option>)}
+                {editable.map((p) => <option key={p.id} value={p.id}>{p.title || p.keyword || "Chưa có tiêu đề"}{p.status === "published" ? " · đã đăng" : ""}</option>)}
               </select>
             </label>
             <button class="btn btn-primary mb-0.5" onClick={analyze} disabled={busy || !post || !ai}>
@@ -102,7 +102,7 @@ export function Optimize({ navigate }: { navigate: (p: string) => void }) {
         {suggestions.length > 0 && (
           <>
             <div class="card-zone pb-3">
-              <SubHeading count={suggestions.length} extra={source && <SourceBadge source={source} />}>Suggestions</SubHeading>
+              <SubHeading count={suggestions.length} extra={source && <SourceBadge source={source} />}>Đề xuất</SubHeading>
             </div>
             <div class="divide-y divide-rule">
               {suggestions.map((s, idx) => (
@@ -110,7 +110,7 @@ export function Optimize({ navigate }: { navigate: (p: string) => void }) {
                   <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
                       <div class="flex flex-wrap items-center gap-2">
-                        <span class="chip">{s.type === "meta" ? "Meta" : "New section"}</span>
+                        <span class="chip">{s.type === "meta" ? "Meta" : "Mục mới"}</span>
                         <span class="text-sm font-medium">{s.label}</span>
                       </div>
                       {s.why && <p class="mt-1 text-[0.8125rem] text-muted">{s.why}</p>}
