@@ -9,6 +9,7 @@ interface RouterState {
 const STAGE_PATHS: Record<string, View> = {
   "/research": "research",
   "/backlinks": "backlinks",
+  "/videos": "videos",
   "/produce": "produce",
   "/publish": "publish",
   "/measure": "measure",

@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+const base=process.env.VIDEO_TEST_BASE||'http://127.0.0.1:8798';
+async function req(path,method='GET',body){const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});return {status:r.status,body:await r.json()}}
+let r=await req('/api/videos/search?keyword=seo&mode=fixture');assert.equal(r.body.source,'fixture');assert.equal(r.body.items.length,3);
+r=await req('/api/videos/search?keyword=seo&mode=fixture&platform=tiktok');assert.equal(r.body.items.length,1);
+r=await req('/api/videos/search?keyword=seo&platform=tiktok');assert.equal(r.body.items.length,0);assert.match(r.body.errors[0],/unavailable/);
+r=await req('/api/videos/search?keyword=fail&platform=youtube');assert.match(r.body.errors[0],/503/);
+r=await req('/api/videos/search?keyword=seo&platform=youtube');assert.equal(r.body.items.length,1);const item=r.body.items[0];assert.equal(item.source,'youtube_api');assert.ok(item.token);
+assert.equal((await req('/api/videos/saved','POST',item)).status,400);
+assert.equal((await req('/api/videos/saved','POST',{token:'forged'})).status,400);
+assert.equal((await req('/api/videos/saved','POST',{token:item.token,views:999999})).status,400);
+assert.equal((await req('/api/videos/saved','POST',{token:item.token})).status,200);
+assert.equal((await req('/api/videos/saved','POST',{token:item.token})).status,200);
+r=await req('/api/videos/saved?keyword=seo&platform=youtube&period=7d');assert.equal(r.body.length,1);assert.equal(r.body[0].views,1200);assert.equal(r.body[0].source,'youtube_api');
+r=await req('/api/videos/saved?platform=tiktok&keyword=no-such-keyword');assert.equal(r.body.length,0);
+const imported={platform:'tiktok',external_id:'1234567890123456789',url:'https://www.tiktok.com/@real.handle/video/1234567890123456789',title:'Imported example',channel:'Different Display Name',published_at:new Date(Date.now()-86400000).toISOString(),keyword:'seo',views:500,likes:20,comments:2};
+assert.equal((await req('/api/videos/import','POST',{items:[{...imported,url:'https://evil.example/@real.handle/video/1234567890123456789'}]})).status,400);
+assert.equal((await req('/api/videos/import','POST',{items:[{...imported,views:-1}]})).status,400);
+assert.equal((await req('/api/videos/import','POST',{items:[imported]})).status,200);
+assert.equal((await req('/api/videos/import','POST',{items:[imported]})).status,200);
+r=await req('/api/videos/saved?platform=tiktok&keyword=seo');assert.equal(r.body.length,1);assert.equal(r.body[0].url,imported.url);assert.equal(r.body[0].channel,imported.channel);assert.equal(r.body[0].source,'user_import');
+r=await req('/api/videos/search?keyword=seo&mode=imported&platform=tiktok');assert.equal(r.body.items.length,1);assert.equal(r.body.source,'user_import');
+r=await req('/api/videos/saved?platform=tiktok&keyword=other');assert.equal(r.body.length,0);
+r=await req('/api/videos/saved?platform=tiktok&period=7d');assert.equal(r.body.length,1);
+assert.equal((await req('/api/videos/saved?platform=wrong')).status,400);
+console.log('Video API mock upstream, errors, token save, spoof rejection, import validation, dedup, filters passed');
