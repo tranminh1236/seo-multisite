@@ -1,6 +1,6 @@
 export type PostStatus = "draft" | "approved" | "scheduled" | "staged" | "published" | "failed";
 
-export type View = "research" | "produce" | "publish" | "measure" | "optimize" | "compose";
+export type View = "research" | "produce" | "publish" | "measure" | "optimize" | "compose" | "backlinks" | "videos";
 
 export interface Plan {
   id: number;

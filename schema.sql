@@ -112,3 +112,62 @@ CREATE TABLE IF NOT EXISTS post_operation_locks (
   owner TEXT NOT NULL,
   expires_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS backlinks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_site TEXT NOT NULL,
+  source_url TEXT NOT NULL,
+  target_site TEXT NOT NULL,
+  target_url TEXT NOT NULL,
+  anchor TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'planned',
+  checked_at TEXT,
+  last_error TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  updated_at TEXT DEFAULT (datetime('now')),
+  UNIQUE(source_site, source_url, target_site, target_url)
+);
+CREATE TABLE IF NOT EXISTS sdk_requests (
+  site_key TEXT NOT NULL,
+  request_key TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  PRIMARY KEY(site_key,request_key)
+);
+
+-- Video references are metadata and original links only. Safe to run again on PR #2 D1 or a fresh D1.
+CREATE TABLE IF NOT EXISTS video_references (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  platform TEXT NOT NULL CHECK(platform IN ('youtube','tiktok')),
+  external_id TEXT NOT NULL,
+  url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  published_at TEXT NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0,
+  likes INTEGER NOT NULL DEFAULT 0,
+  comments INTEGER NOT NULL DEFAULT 0,
+  fetched_at TEXT NOT NULL,
+  keyword TEXT NOT NULL,
+  score REAL NOT NULL,
+  criteria TEXT NOT NULL,
+  source TEXT NOT NULL CHECK(source='live'),
+  saved_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(platform,external_id)
+);
+
+-- Server issued search references. Old video_references remain quarantined because client-supplied "live" rows cannot be verified.
+CREATE TABLE IF NOT EXISTS video_search_tokens (
+ token TEXT PRIMARY KEY, platform TEXT NOT NULL, external_id TEXT NOT NULL, url TEXT NOT NULL,
+ title TEXT NOT NULL, channel TEXT NOT NULL, published_at TEXT NOT NULL,
+ views INTEGER NOT NULL, likes INTEGER NOT NULL, comments INTEGER NOT NULL,
+ fetched_at TEXT NOT NULL, keyword TEXT NOT NULL, expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS video_verified_references (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, platform TEXT NOT NULL, external_id TEXT NOT NULL,
+ url TEXT NOT NULL, title TEXT NOT NULL, channel TEXT NOT NULL, published_at TEXT NOT NULL,
+ views INTEGER NOT NULL, likes INTEGER NOT NULL, comments INTEGER NOT NULL,
+ fetched_at TEXT NOT NULL, keyword TEXT NOT NULL, criteria TEXT NOT NULL,
+ source TEXT NOT NULL CHECK(source IN ('youtube_api','user_import')),
+ saved_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(platform,external_id,source)
+);

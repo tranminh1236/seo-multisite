@@ -1,4 +1,7 @@
 import { Hono } from "hono";
+import { sdk } from "./sdk";
+import { backlinks } from "./backlinks";
+import { videos } from "./videos";
 import type { CredentialBinding } from "@clawnify/connections";
 import { initDB, query, get, run } from "./db";
 import { cancelDelivery, verifyDelivery } from "./queue";
@@ -31,6 +34,7 @@ type Env = {
     WORDPRESS_SITE_URL?: string;
     WORDPRESS_USERNAME?: string;
     WORDPRESS_PASSWORD?: string;
+    SDK_SITE_TOKENS?: string;
     LOCAL_WP_SITES?: string;
     ENABLE_LOCAL_PUBLISH?: string;
     CRAWL_ALLOWED_HOSTS?: string;
@@ -39,6 +43,8 @@ type Env = {
     PROXY_ENCRYPTION_KEY?: string;
     PROXY_GATEWAY_URL?: string;
     PROXY_GATEWAY_TOKEN?: string;
+    YOUTUBE_API_KEY?: string;
+    VIDEO_YOUTUBE_API_BASE?: string;
   };
 };
 
@@ -135,6 +141,10 @@ app.use("*", async (c, next) => {
   initDB(c.env);
   await next();
 });
+
+app.route("/api/backlinks", backlinks);
+app.route("/api/videos", videos);
+app.route("/api/sdk", sdk);
 
 // ── Status ──
 
