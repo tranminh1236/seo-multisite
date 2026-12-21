@@ -79,7 +79,7 @@ export function Publish({ navigate }: { navigate: (p: string) => void }) {
             <label class="field w-40"><span>Trang WordPress</span><select class="input" value={selectedSite} onChange={e=>setSelectedSite((e.target as HTMLSelectElement).value)}><option value="">Chọn trang</option>{sites.map(s=><option value={s}>{s}</option>)}</select></label>
             <button class="btn btn-primary mb-0.5" onClick={scheduleDrafts} disabled={busy || !selectedSite || !drafts.some(p=>p.targets?.some(t=>t.site_key===selectedSite && ["approved","schedule_failed"].includes(t.delivery_state)))}>
               {busy ? <Loader2 size={16} class="animate-spin" /> : <CalendarClock size={16} />}
-              Schedule approved
+              Lên lịch bài đã duyệt
             </button>
           </div>
           {scheduleErrors.length > 0 && <div role="alert" class="mt-2 text-xs text-warning">{scheduleErrors.map(error=><p>{error}</p>)}</div>}

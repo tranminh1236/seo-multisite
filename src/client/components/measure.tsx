@@ -61,7 +61,7 @@ export function Measure(_: { navigate: (p: string) => void }) {
             <>
               {lastChecked && <span class="text-xs text-muted">Checked {formatDateTime(lastChecked)}</span>}
               <button class="btn btn-secondary" onClick={check} disabled={busy || !live || tracked.length === 0}>
-                {busy ? <Loader2 size={16} class="animate-spin" /> : <RefreshCw size={16} />} Check rankings
+                {busy ? <Loader2 size={16} class="animate-spin" /> : <RefreshCw size={16} />} Kiểm tra thứ hạng
               </button>
             </>
           }>Thứ hạng từ khóa</CardTitle>

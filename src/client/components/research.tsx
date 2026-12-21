@@ -90,7 +90,7 @@ export function Research({ navigate }: { navigate: (p: string) => void }) {
                 onKeyDown={(e) => e.key === "Enter" && discover()} />
             </label>
             <button class="btn btn-primary mb-0.5" onClick={discover} disabled={discBusy || !seed.trim()}>
-              {discBusy ? <Loader2 size={16} class="animate-spin" /> : <Search size={16} />} Discover
+              {discBusy ? <Loader2 size={16} class="animate-spin" /> : <Search size={16} />} Khám phá
             </button>
           </div>
           <p class="mt-2 text-xs text-muted">

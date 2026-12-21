@@ -58,7 +58,7 @@ export function Produce({ navigate }: { navigate: (p: string) => void }) {
               </select>
             </label>
             <button class="btn btn-primary mb-0.5" onClick={generate} disabled={genning || !keyword.trim()}>
-              {genning ? <Loader2 size={16} class="animate-spin" /> : <Sparkles size={16} />} Generate article
+              {genning ? <Loader2 size={16} class="animate-spin" /> : <Sparkles size={16} />} Tạo bài viết
             </button>
           </div>
         </div>
@@ -73,7 +73,7 @@ export function Produce({ navigate }: { navigate: (p: string) => void }) {
                 onKeyDown={(e) => e.key === "Enter" && runIdeas()} />
             </label>
             <button class="btn btn-secondary mb-0.5" onClick={runIdeas} disabled={ideasBusy || !topic.trim()}>
-              {ideasBusy ? <Loader2 size={16} class="animate-spin" /> : <Sparkles size={16} />} Generate ideas
+              {ideasBusy ? <Loader2 size={16} class="animate-spin" /> : <Sparkles size={16} />} Tạo ý tưởng
             </button>
           </div>
         </div>
@@ -87,7 +87,7 @@ export function Produce({ navigate }: { navigate: (p: string) => void }) {
                     <td>{title}</td>
                     <td class="text-right">
                       <button class="btn btn-secondary" onClick={() => draftIdea(title, idx)} disabled={draftingIdx !== null}>
-                        {draftingIdx === idx ? <Loader2 size={16} class="animate-spin" /> : <FileText size={16} />} Draft
+                        {draftingIdx === idx ? <Loader2 size={16} class="animate-spin" /> : <FileText size={16} />} Tạo bản nháp
                       </button>
                     </td>
                   </tr>

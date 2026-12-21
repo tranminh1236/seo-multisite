@@ -1,5 +1,6 @@
 import { useEffect } from "preact/hooks";
-import { AppNav, reportLocation } from "@clawnify/app/client";
+import { AppNav, embedded, reportLocation } from "@clawnify/app/client";
+import { StandaloneNav } from "./components/standalone-nav";
 import { AppContext } from "./context";
 import { useAppState } from "./hooks/use-app";
 import { useRouter } from "./hooks/use-router";
@@ -44,8 +45,9 @@ export function App() {
           and anywhere else the SDK draws it as the app's sidebar (a rail at
           768px and up, a strip above the page below it). */}
       <div class="flex h-dvh flex-col overflow-hidden md:flex-row">
-        <AppNav title="SEO" icon="search" active={activeStage} groups={HOST_NAV}
-          onNavigate={(item) => navigate(item.href!)} />
+        {embedded ? <AppNav title="SEO" icon="search" active={activeStage} groups={HOST_NAV}
+          onNavigate={(item) => navigate(item.href!)} /> :
+          <StandaloneNav items={HOST_NAV[0].items} active={activeStage} navigate={navigate} />}
         <main class="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background">
           {appState.loading ? <PageSkeleton /> : renderStage()}
         </main>

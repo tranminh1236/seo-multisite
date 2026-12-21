@@ -181,7 +181,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <p class="text-xs text-muted">Tạo bản nháp dành cho người đọc để bạn chỉnh sửa bên dưới.</p>
                 <button class="btn btn-secondary" onClick={generate} disabled={generating || !form.keyword.trim()}>
-                  {generating ? <Loader2 size={16} class="animate-spin" /> : <Sparkles size={16} />} Generate article
+                  {generating ? <Loader2 size={16} class="animate-spin" /> : <Sparkles size={16} />} Tạo bài viết
                 </button>
               </div>
             </div>
@@ -250,7 +250,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
                   <label class="field"><span>{key} · {existing?.targets?.find(t=>t.site_key===key)?.delivery_state || "draft"}</span>
                     <input type="datetime-local" class="input" value={form.schedule_by_site[key] || ""} onInput={e=>set({schedule_by_site:{...form.schedule_by_site,[key]:(e.target as HTMLInputElement).value}})} />
                   </label>
-                  <button class="btn btn-secondary" onClick={()=>scheduleLocal(key)} disabled={scheduling || !existing || !form.schedule_by_site[key] || !existing.targets?.some(t=>t.site_key===key && ["approved","failed","scheduled","schedule_failed"].includes(t.delivery_state))}>{existing?.targets?.some(t=>t.site_key===key && t.delivery_state==="schedule_failed") ? `Retry ${key}` : `Schedule ${key}`}</button>
+                  <button class="btn btn-secondary" onClick={()=>scheduleLocal(key)} disabled={scheduling || !existing || !form.schedule_by_site[key] || !existing.targets?.some(t=>t.site_key===key && ["approved","failed","scheduled","schedule_failed"].includes(t.delivery_state))}>{existing?.targets?.some(t=>t.site_key===key && t.delivery_state==="schedule_failed") ? `Thử lại ${key}` : `Lên lịch ${key}`}</button>
                 </div>)}
               </div>
               <div class="mb-0.5 flex items-center gap-2">
@@ -262,7 +262,7 @@ export function Composer({ editId, navigate }: { editId: number | null; navigate
                 </button>
                 <button class="btn btn-primary" onClick={save} disabled={saving || publishing}>
                   {saving ? <Loader2 size={16} class="animate-spin" /> : <Save size={16} />}
-                  Save draft
+                  Lưu bản nháp
                 </button>
               </div>
             </div>
