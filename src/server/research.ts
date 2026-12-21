@@ -47,7 +47,7 @@ export interface Competitor {
 }
 
 export type CompetitorResult =
-  | { live: true; seed: string; competitors: Competitor[]; gaps: string[] }
+  | { live: true; seed: string; competitors: Competitor[]; gaps: string[]; source: "fixture" | "live" }
   | { live: false };
 
 /** Whether live search data (SerpAPI) is available for this org right now. */
@@ -85,11 +85,18 @@ export async function discoverKeywords(
  */
 export async function researchCompetitors(
   env: ConnectionsEnv,
-  input: { seed: string },
+  input: { seed: string; mode?: "live" | "fixture" },
 ): Promise<CompetitorResult> {
-  const serp = await serpSearch(env, input.seed);
+  let serp: SerpResult | null = null;
+  if (input.mode === "fixture") {
+    try {
+      const rows = JSON.parse((env as ConnectionsEnv & { SERP_FIXTURE?: string }).SERP_FIXTURE || "{}") as Record<string, Competitor[]>;
+      const organic = (rows[input.seed] || []).slice(0, 10).filter(r => /^https:\/\//.test(r.url));
+      serp = { organic, relatedTerms: [], rankingDomains: organic.map(r => r.domain) };
+    } catch { serp = null; }
+  } else serp = await serpSearch(env, input.seed);
   if (!serp || !serp.organic.length) return { live: false };
-  return { live: true, seed: input.seed, competitors: serp.organic, gaps: serp.relatedTerms.slice(0, 12) };
+  return { live: true, seed: input.seed, competitors: serp.organic, gaps: serp.relatedTerms.slice(0, 12), source: input.mode === "fixture" ? "fixture" : "live" };
 }
 
 // ── SerpAPI live pull (via the Clawnify connections broker) ──────────

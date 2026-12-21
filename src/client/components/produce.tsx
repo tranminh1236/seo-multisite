@@ -39,55 +39,55 @@ export function Produce({ navigate }: { navigate: (p: string) => void }) {
   };
 
   return (
-    <Page title="Produce">
+    <Page title="Soạn bài">
       <div class="card overflow-hidden">
         {/* Generate a single article */}
         <div class="card-zone">
-          <CardTitle>Generate article</CardTitle>
+          <CardTitle>Tạo bài viết</CardTitle>
           <div class="mt-3 flex flex-wrap items-end gap-3">
-            <label class="field min-w-[240px] flex-1"><span>Target keyword</span>
+            <label class="field min-w-[240px] flex-1"><span>Từ khóa mục tiêu</span>
               <input class="input" value={keyword} placeholder="wordpress seo for small business"
                 onInput={(e) => setKeyword((e.target as HTMLInputElement).value)}
                 onKeyDown={(e) => e.key === "Enter" && generate()} />
             </label>
-            <label class="field w-56"><span>Content plan (optional)</span>
+            <label class="field w-56"><span>Kế hoạch nội dung (tùy chọn)</span>
               <select class="input" value={planId ?? ""}
                 onChange={(e) => setPlanId((e.target as HTMLSelectElement).value ? Number((e.target as HTMLSelectElement).value) : null)}>
-                <option value="">No plan</option>
+                <option value="">Không có kế hoạch</option>
                 {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </label>
             <button class="btn btn-primary mb-0.5" onClick={generate} disabled={genning || !keyword.trim()}>
-              {genning ? <Loader2 size={16} class="animate-spin" /> : <Sparkles size={16} />} Generate article
+              {genning ? <Loader2 size={16} class="animate-spin" /> : <Sparkles size={16} />} Tạo bài viết
             </button>
           </div>
         </div>
 
         {/* Idea expansion */}
         <div class="card-zone">
-          <CardTitle>Ideas from a topic</CardTitle>
+          <CardTitle>Ý tưởng theo chủ đề</CardTitle>
           <div class="mt-3 flex flex-wrap items-end gap-3">
-            <label class="field min-w-[240px] flex-1"><span>Topic or cluster</span>
+            <label class="field min-w-[240px] flex-1"><span>Chủ đề hoặc cụm</span>
               <input class="input" value={topic} placeholder="wordpress seo basics"
                 onInput={(e) => setTopic((e.target as HTMLInputElement).value)}
                 onKeyDown={(e) => e.key === "Enter" && runIdeas()} />
             </label>
             <button class="btn btn-secondary mb-0.5" onClick={runIdeas} disabled={ideasBusy || !topic.trim()}>
-              {ideasBusy ? <Loader2 size={16} class="animate-spin" /> : <Sparkles size={16} />} Generate ideas
+              {ideasBusy ? <Loader2 size={16} class="animate-spin" /> : <Sparkles size={16} />} Tạo ý tưởng
             </button>
           </div>
         </div>
         {ideas.length > 0 && (
           <div class="overflow-x-auto border-t border-border">
             <table class="tbl">
-              <thead><tr><th>Article idea</th><th class="w-24"></th></tr></thead>
+              <thead><tr><th>Ý tưởng bài viết</th><th class="w-24"></th></tr></thead>
               <tbody>
                 {ideas.map((title, idx) => (
                   <tr key={idx}>
                     <td>{title}</td>
                     <td class="text-right">
                       <button class="btn btn-secondary" onClick={() => draftIdea(title, idx)} disabled={draftingIdx !== null}>
-                        {draftingIdx === idx ? <Loader2 size={16} class="animate-spin" /> : <FileText size={16} />} Draft
+                        {draftingIdx === idx ? <Loader2 size={16} class="animate-spin" /> : <FileText size={16} />} Tạo bản nháp
                       </button>
                     </td>
                   </tr>
@@ -101,20 +101,20 @@ export function Produce({ navigate }: { navigate: (p: string) => void }) {
       {/* Drafts: the title row sits on the page, so an empty list is never an empty card. */}
       <section class="space-y-2 pt-2">
         <CardTitle count={drafts.length} actions={drafts.length > 0 && (
-          <button class="btn btn-ghost" onClick={() => navigate("/publish")}>Schedule drafts in Publish <ArrowRight size={16} /></button>
-        )}>Drafts</CardTitle>
+          <button class="btn btn-ghost" onClick={() => navigate("/publish")}>Lên lịch bản nháp trong Đăng bài <ArrowRight size={16} /></button>
+        )}>Bản nháp</CardTitle>
         {drafts.length === 0 ? (
-          <EmptyState title="No drafts yet" hint="Generate an article above. It lands here as a draft you can edit, then schedule from Publish." />
+          <EmptyState title="Chưa có bản nháp" hint="Tạo bài viết ở trên. Bản nháp sẽ hiện ở đây để bạn sửa và lên lịch đăng." />
         ) : (
           <div class="card overflow-x-auto">
             <table class="tbl min-w-[50rem]">
-              <thead><tr><th>Title</th><th>Keyword</th><th>Plan</th><th class="num">Updated</th><th class="w-20"></th></tr></thead>
+              <thead><tr><th>Tiêu đề</th><th>Từ khóa</th><th>Kế hoạch</th><th class="num">Cập nhật</th><th class="w-20"></th></tr></thead>
               <tbody>
                 {drafts.map((p) => {
                   const plan = plans.find((pl) => pl.id === p.plan_id);
                   return (
                     <tr key={p.id} class="cursor-pointer" onClick={() => navigate(`/compose/${p.id}`)}>
-                      <td class="font-medium">{p.title || "Untitled"}</td>
+                      <td class="font-medium">{p.title || "Chưa có tiêu đề"}</td>
                       <td>{p.keyword ? <span class="chip">{p.keyword}</span> : <span class="text-muted">—</span>}</td>
                       <td class="text-muted">{plan?.name || "—"}</td>
                       <td class="num whitespace-nowrap text-muted">{formatDateTime(p.updated_at)}</td>

@@ -11,7 +11,7 @@
 
 import { secret, type ConnectionsEnv } from "@clawnify/connections";
 
-const DEFAULT_MODEL = "~anthropic/claude-sonnet-latest";
+const DEFAULT_MODEL = "openai/gpt-4o-mini";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 export interface PlanContext {
@@ -28,6 +28,7 @@ export interface ArticleInput {
   title?: string;
   /** Optional plan/cluster context for tone + intent. */
   plan?: PlanContext | null;
+  sources?: Array<{url:string;title:string;excerpt:string}>;
 }
 
 export interface Article {
@@ -54,6 +55,10 @@ export async function generateArticle(env: ConnectionsEnv, input: ArticleInput):
   if (input.plan?.notes) parts.push(`Editorial notes: ${input.plan.notes}`);
   if (input.title) parts.push(`Suggested title/angle: ${input.title}`);
   parts.push(`Target keyword: ${input.keyword}`);
+  if (input.sources?.length) {
+    parts.push("Use only the following retrieved source excerpts for factual claims. Cite their exact URLs using HTML links. Do not invent sources or facts:");
+    for (const source of input.sources.slice(0, 5)) parts.push(JSON.stringify(source));
+  }
   parts.push("Write the article now.");
 
   const content = await complete(env, ARTICLE_SYSTEM, parts.join("\n"), { json: true });

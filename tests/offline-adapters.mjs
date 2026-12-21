@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+const base=process.env.OPEN_SEO_BASE || 'http://127.0.0.1:8787';
+const post=async(path,data)=>{const r=await fetch(base+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});return {status:r.status,data:await r.json()}};
+const fixture=await post('/api/research/competitors',{seed:'wordpress seo',mode:'fixture'});
+assert.equal(fixture.status,200);assert.equal(fixture.data.source,'fixture');assert.equal(fixture.data.competitors.length,1);
+const live=await post('/api/research/competitors',{seed:'wordpress seo',mode:'live'});
+assert.equal(live.status,200);assert.deepEqual(live.data,{live:false});
+const keyword=await post('/api/research/keywords',{seed:'wordpress seo'});
+assert.equal(keyword.status,502);assert.match(keyword.data.error,/OPENROUTER_API_KEY|AI|key/i);
+console.log(JSON.stringify({fixture:fixture.data.source,live:live.data,keywordWithoutAi:keyword.status}));

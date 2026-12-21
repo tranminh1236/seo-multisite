@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+const base=process.env.OPEN_SEO_BASE || 'http://127.0.0.1:8787';
+const api=async(method,path,body)=>{const r=await fetch(base+path,{method,headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined});return {status:r.status,data:await r.json()}};
+const ok=async(method,path,body)=>{const r=await api(method,path,body);assert.ok(r.status<300,`${path} ${r.status} ${JSON.stringify(r.data)}`);return r.data};
+const status=async(id)=>ok('GET',`/api/posts/${id}`);
+const post=await ok('POST','/api/posts',{title:'WordPress SEO review regression',keyword:'WordPress SEO',meta_description:'WordPress SEO review regression article with separate schedules and safe cancellation across two disposable local sites.',content_html:'<h2>WordPress SEO</h2><p>Original approved content with <a href="https://example.org/story">source</a>.</p>',site_keys:['a','b']});
+await ok('POST',`/api/posts/${post.id}/sources`,{url:'https://example.org/story',mode:'fixture'});
+await ok('POST',`/api/posts/${post.id}/approve`);
+const atA=new Date(Date.now()+75_000).toISOString(),atB=new Date(Date.now()+95_000).toISOString();
+const a=(await ok('POST',`/api/posts/${post.id}/schedule-local`,{site_keys:['a'],scheduled_at:atA})).results[0];
+const b=(await ok('POST',`/api/posts/${post.id}/schedule-local`,{site_keys:['b'],scheduled_at:atB})).results[0];
+assert.equal(a.ok,true);assert.equal(b.ok,true);
+const calendar=await ok('GET',`/api/posts/calendar?month=${atA.slice(0,7)}`);
+assert.ok(calendar[atA.slice(0,10)].some(x=>x.id===post.id&&x.site_key==='a'));
+assert.ok(calendar[atB.slice(0,10)].some(x=>x.id===post.id&&x.site_key==='b'));
+execFileSync('docker',['container','stop','haddock-wp-b'],{stdio:'ignore'});
+const changed='<h2>WordPress SEO</h2><p>Revised content with <a href="https://example.org/story">source</a>.</p>';
+const blocked=await api('PUT',`/api/posts/${post.id}`,{content_html:changed});
+assert.equal(blocked.status,409);
+assert.equal((await status(post.id)).content_html,post.content_html);
+assert.equal((await status(post.id)).targets.find(t=>t.site_key==='a').delivery_state,'draft');
+assert.equal((await status(post.id)).targets.find(t=>t.site_key==='b').delivery_state,'cancel_failed');
+execFileSync('docker',['container','start','haddock-wp-b'],{stdio:'ignore'});
+await ok('PUT',`/api/posts/${post.id}`,{content_html:changed});
+let current=await status(post.id);assert.equal(current.content_html,changed);assert.ok(current.targets.every(t=>t.delivery_state==='draft'));
+await ok('POST',`/api/posts/${post.id}/approve`);
+const againA=new Date(Date.now()+80_000).toISOString(),againB=new Date(Date.now()+100_000).toISOString();
+const aa=(await ok('POST',`/api/posts/${post.id}/schedule-local`,{site_keys:['a'],scheduled_at:againA})).results[0];
+const bb=(await ok('POST',`/api/posts/${post.id}/schedule-local`,{site_keys:['b'],scheduled_at:againB})).results[0];
+assert.equal(aa.id,a.id);assert.equal(bb.id,b.id);
+await ok('POST',`/api/posts/${post.id}/revoke-approval`);
+current=await status(post.id);assert.ok(current.targets.every(t=>t.delivery_state==='draft'));
+const count=(site)=>Number(execFileSync('docker',['exec','-w','/var/www/html',`haddock-wp-${site}`,'php','/tmp/wp-cli.phar','post','list','--post_type=post','--post_status=any','--meta_key=_open_seo_external_key',`--meta_value=open-seo:${site}:${post.id}`,'--format=count','--allow-root'],{encoding:'utf8'}).trim());
+assert.equal(count('a'),1);assert.equal(count('b'),1);
+const until=Math.max(Date.parse(atA),Date.parse(atB),Date.parse(againA),Date.parse(againB))+5000;
+while(Date.now()<until){await Promise.all([fetch('http://127.0.0.1:8081/'),fetch('http://127.0.0.1:8082/')]);await new Promise(r=>setTimeout(r,2000));}
+for(const [site,id] of [['a',a.id],['b',b.id]]){
+  const wp=execFileSync('docker',['exec','-w','/var/www/html',`haddock-wp-${site}`,'php','/tmp/wp-cli.phar','post','get',String(id),'--field=post_status','--allow-root'],{encoding:'utf8'}).trim();
+  assert.equal(wp,'draft');
+}
+await ok('DELETE',`/api/posts/${post.id}`);
+console.log(JSON.stringify({articleId:post.id,first:{a:a.id,b:b.id,atA,atB},blockedEdit:blocked.status,reapprovedSameIds:{a:aa.id,b:bb.id},revoked:true,afterDue:'both WordPress drafts',deleted:true},null,2));
